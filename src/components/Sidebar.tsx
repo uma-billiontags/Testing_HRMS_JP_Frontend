@@ -7,15 +7,15 @@ import {
     BarChart3,
     LogOut,
     UsersRound,
-    CalendarCheck,
+    // CalendarCheck,
     // FolderOpen,
     FolderKanban,
     // AlarmClock,
-    Mail,
-    Inbox,
+    // Mail,
+    // Inbox,
     // Send,
     Menu,
-    Award,
+    // Award,
     type LucideIcon,
 } from "lucide-react";
 import { useAuth } from "./AuthContext";
@@ -46,15 +46,15 @@ const ADMIN_NAV: NavGroup[] = [
         section: "MANAGEMENT",
         items: [
             { label: "Team Access", icon: UsersRound, to: "/admin/team_access" },
-            { label: "Attendance", icon: CalendarCheck, to: "/admin/attendance" },
-            { label: "Team Requests", icon: Inbox, to: "/admin/requests" },
+            // { label: "Attendance", icon: CalendarCheck, to: "/admin/attendance" },
+            // { label: "Team Requests", icon: Inbox, to: "/admin/requests" },
         ],
     },
     {
         section: "INSIGHTS",
         items: [
             { label: "Reports", icon: BarChart3, to: "/admin/reports" },
-            { label: "Performance", icon: Award, to: "/admin/performance" },
+            // { label: "Performance", icon: Award, to: "/admin/performance" },
             { label: "Audit History", icon: History, to: "/admin/audit_history" },
         ],
     },
@@ -98,19 +98,19 @@ const EMPLOYEE_NAV: NavGroup[] = [
             { label: "Team Tasks", icon: UsersRound, to: "/employee/team_tasks", isTlOnly: true },
         ],
     },
-    {
-        section: "ATTENDANCE",
-        items: [{ label: "Attendance", icon: CalendarCheck, to: "/employee/attendance" }],
-    },
-    {
-        section: "REQUESTS",
-        items: [{ label: "Requests", icon: Mail, to: "/employee/requests" }],
-    },
+    // {
+    //     section: "ATTENDANCE",
+    //     items: [{ label: "Attendance", icon: CalendarCheck, to: "/employee/attendance" }],
+    // },
+    // {
+    //     section: "REQUESTS",
+    //     items: [{ label: "Requests", icon: Mail, to: "/employee/requests" }],
+    // },
     {
         section: "INSIGHTS",
         items: [
             { label: "Reports", icon: BarChart3, to: "/employee/reports" },
-            { label: "Performance", icon: Award, to: "/employee/performance" },
+            // { label: "Performance", icon: Award, to: "/employee/performance" },
             { label: "Audit History", icon: History, to: "/employee/audit_history" },
         ],
     },
