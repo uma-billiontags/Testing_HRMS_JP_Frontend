@@ -512,7 +512,7 @@ export default function Departments_Admin() {
                     />
                     <Button
                         icon={<ReloadOutlined style={{ color: "#D14E9A" }} />}
-                        onClick={selectedDept ? () => handleSelectDepartment(selectedDept) : fetchDepartments}
+                        onClick={selectedDept ? () => handleSelectDepartment(selectedDept) : () => fetchDepartments()}
                         style={{ height: 40, borderRadius: 8, borderColor: "#e2e8f0", color: "#D14E9A", fontWeight: 600, background: "#fff" }}
                     >
                         Refresh

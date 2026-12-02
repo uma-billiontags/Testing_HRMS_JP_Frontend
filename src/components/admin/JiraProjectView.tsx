@@ -2378,7 +2378,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                     <Tooltip title="Refresh Tasks">
                         <Button
                             icon={<ReloadOutlined style={{ color: "#44546f" }} />}
-                            onClick={fetchTasks}
+                            onClick={() => fetchTasks()}
                             loading={loading}
                             style={{ borderRadius: 6, height: 34 }}
                         />
@@ -3417,7 +3417,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                             <span>
                                 {filteredTasks.length} of {tasks.length}
                             </span>
-                            <ReloadOutlined style={{ cursor: "pointer", fontSize: 11 }} onClick={fetchTasks} />
+                            <ReloadOutlined style={{ cursor: "pointer", fontSize: 11 }} onClick={() => fetchTasks()} />
                         </div>
                     </div>
                 </div>
