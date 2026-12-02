@@ -57,8 +57,8 @@
 
 .login-company-logo {
   display: block;
-  width: 142px;
-  height: 46px;
+  width: 95px;
+  height: auto;
   object-fit: contain;
   object-position: left center;
   margin: 0 0 22px;

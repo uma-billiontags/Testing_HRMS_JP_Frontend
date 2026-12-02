@@ -92,7 +92,7 @@ export default function Login() {
           {!isForgot ? (
             <>
               <div className="login-form-heading">
-                <img className="login-company-logo" src="/logo.png" alt="Billion" />
+                <img className="login-company-logo" src="/image.png" alt="J&amp;JP" />
                 <span className="login-eyebrow">HRMS WORKSPACE</span>
                 <h1 className="login-card-title">Hello!</h1>
                 <p className="login-subtitle">Sign in to your account</p>
