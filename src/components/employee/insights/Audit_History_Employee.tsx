@@ -29,7 +29,7 @@ interface ActivityRow {
     sub_task_id: string | null;
     task_name: string;
     actor_name: string;
-    actor_role: "admin" | "employee" | "system";
+    actor_role: "admin" | "employee" | "team lead" | "system";
     action: string;
     action_label: string;
     from_status: string;
