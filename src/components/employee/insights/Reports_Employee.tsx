@@ -67,7 +67,7 @@ const STATUS_META: Record<string, { label: string; color: string; bg: string }> 
 };
 
 const QUALITY_LABEL: Record<string, string> = {
-    excellent: "Excellent", good: "Good", needs_improvement: "Needs Improvement",
+    excellent: "Excellent", good: "Good", needs_improvement: "Satisfactory",
     rework_needed: "Rework Needed", rejected: "Rejected",
 };
 

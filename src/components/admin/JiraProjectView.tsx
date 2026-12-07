@@ -1513,7 +1513,6 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                 payload.end_date = null;
                 delete payload.due_date;
                 delete payload.due_time;
-                delete payload.reporter;
             }
 
             const res = await fetch(requestUrl, {
@@ -2237,7 +2236,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                                                 { value: "mine", label: `Reported by me (${isAdminUser ? "Admin" : "TL"})` },
                                                 ...reporters.filter((reporter) => reporter.key !== currentReporterKey).map((reporter) => ({
                                                     value: reporter.key,
-                                                    label: `${reporter.type === "admin" ? "Admin" : "TL"}: ${reporter.name}`,
+                                                    label: `${reporter.type === "admin" ? "Admin" : reporter.role}: ${reporter.name}`,
                                                 })),
                                             ]}
                                         />
@@ -2405,7 +2404,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                         boxShadow: "0 1px 3px rgba(9, 30, 66, 0.08)",
                     }}
                 >
-                    <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left", minWidth: activeTab === "completed" ? 2500 : activeTab === "review" || activeTab === "submitted" ? 1900 : 1350 }}>
+                    <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left", minWidth: activeTab === "completed" ? 2500 : activeTab === "review" || activeTab === "submitted" ? 2050 : 1500 }}>
                         <thead>
                             <tr
                                 style={{
@@ -2489,7 +2488,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                             {filteredTasks.length === 0 ? (
                                 <tr>
                                     <td
-                                        colSpan={13 + (activeTab === "review" || activeTab === "submitted" ? 4 : activeTab === "completed" ? 10 : 0)}
+                                        colSpan={14 + (activeTab === "review" || activeTab === "submitted" ? 4 : activeTab === "completed" ? 9 : 0)}
                                         style={{
                                             textAlign: "center",
                                             padding: "48px 20px",
@@ -2516,7 +2515,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                                     return (
                                         <Fragment key={task.id}>
                                         {showGroupHeader && <tr>
-                                            <td colSpan={13 + (activeTab === "review" || activeTab === "submitted" ? 4 : activeTab === "completed" ? 10 : 0)} style={{ padding: "8px 14px", background: "#f7f8f9", color: "#44546f", fontSize: 12, fontWeight: 700, borderTop: "1px solid #dfe1e6" }}>
+                                            <td colSpan={14 + (activeTab === "review" || activeTab === "submitted" ? 4 : activeTab === "completed" ? 9 : 0)} style={{ padding: "8px 14px", background: "#f7f8f9", color: "#44546f", fontSize: 12, fontWeight: 700, borderTop: "1px solid #dfe1e6" }}>
                                                 {groupTitle}: {groupLabel} <span style={{ marginLeft: 6, color: "#8590a2", fontWeight: 500 }}>({groupCount})</span>
                                             </td>
                                         </tr>}
@@ -2854,6 +2853,8 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                                                 )}
                                             </td>
 
+                                            <td className="jira-table-cell" style={{ whiteSpace: "nowrap", fontSize: 12, color: "#475569" }}>{task.created_by_name || "\u2014"}</td>
+
                                             {/* DUE DATE COLUMN (Interactive DatePicker) */}
                                             <td className="jira-table-cell">
                                                 <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
@@ -2996,7 +2997,6 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                                                 <td className="jira-table-cell" style={{ maxWidth: 240, whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 12, color: "#475569" }}>{task.admin_remarks || <span style={{ color: "#94a3b8" }}>—</span>}</td>
                                                 <td className="jira-table-cell" style={{ textAlign: "center" }}>{task.rework_count ?? 0}</td>
                                                 <td className="jira-table-cell" style={{ whiteSpace: "nowrap", fontSize: 12, color: "#475569" }}>{task.approved_by_name || "—"}</td>
-                                                <td className="jira-table-cell" style={{ whiteSpace: "nowrap", fontSize: 12, color: "#475569" }}>{task.created_by_name || "\u2014"}</td>
                                                 <td className="jira-table-cell" style={{ whiteSpace: "nowrap", fontSize: 12, color: "#475569" }}>{task.reviewed_date ? dayjs(task.reviewed_date).format("DD MMM YYYY, HH:mm") : "—"}</td>
                                             </>}
 
