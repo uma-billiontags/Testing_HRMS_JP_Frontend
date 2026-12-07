@@ -125,6 +125,7 @@ export interface JiraTask {
     assigned_by_employee?: number | null;
     created_by_admin?: number | null;
     created_by_employee?: number | null;
+    created_by_name?: string | null;
     reporter_key?: string | null;
     priority: "low" | "medium" | "high" | string;
     task_status: string;
@@ -2475,6 +2476,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                                     <th style={{ padding: "10px 12px", minWidth: 200 }}>Admin Remarks</th>
                                     <th style={{ padding: "10px 12px", width: 100 }}>Rework Count</th>
                                     <th style={{ padding: "10px 12px", minWidth: 150 }}>Approved By</th>
+                                    <th style={{ padding: "10px 12px", minWidth: 150 }}>Created By</th>
                                     <th style={{ padding: "10px 12px", minWidth: 150 }}>Completed On</th>
                                 </>}
                                 <th style={{ padding: "10px 12px", width: 190 }}>Timer Actions</th>
@@ -2487,7 +2489,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                             {filteredTasks.length === 0 ? (
                                 <tr>
                                     <td
-                                        colSpan={13 + (activeTab === "review" || activeTab === "submitted" ? 4 : activeTab === "completed" ? 9 : 0)}
+                                        colSpan={13 + (activeTab === "review" || activeTab === "submitted" ? 4 : activeTab === "completed" ? 10 : 0)}
                                         style={{
                                             textAlign: "center",
                                             padding: "48px 20px",
@@ -2514,7 +2516,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                                     return (
                                         <Fragment key={task.id}>
                                         {showGroupHeader && <tr>
-                                            <td colSpan={13 + (activeTab === "review" || activeTab === "submitted" ? 4 : activeTab === "completed" ? 9 : 0)} style={{ padding: "8px 14px", background: "#f7f8f9", color: "#44546f", fontSize: 12, fontWeight: 700, borderTop: "1px solid #dfe1e6" }}>
+                                            <td colSpan={13 + (activeTab === "review" || activeTab === "submitted" ? 4 : activeTab === "completed" ? 10 : 0)} style={{ padding: "8px 14px", background: "#f7f8f9", color: "#44546f", fontSize: 12, fontWeight: 700, borderTop: "1px solid #dfe1e6" }}>
                                                 {groupTitle}: {groupLabel} <span style={{ marginLeft: 6, color: "#8590a2", fontWeight: 500 }}>({groupCount})</span>
                                             </td>
                                         </tr>}
@@ -2994,6 +2996,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                                                 <td className="jira-table-cell" style={{ maxWidth: 240, whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 12, color: "#475569" }}>{task.admin_remarks || <span style={{ color: "#94a3b8" }}>—</span>}</td>
                                                 <td className="jira-table-cell" style={{ textAlign: "center" }}>{task.rework_count ?? 0}</td>
                                                 <td className="jira-table-cell" style={{ whiteSpace: "nowrap", fontSize: 12, color: "#475569" }}>{task.approved_by_name || "—"}</td>
+                                                <td className="jira-table-cell" style={{ whiteSpace: "nowrap", fontSize: 12, color: "#475569" }}>{task.created_by_name || "\u2014"}</td>
                                                 <td className="jira-table-cell" style={{ whiteSpace: "nowrap", fontSize: 12, color: "#475569" }}>{task.reviewed_date ? dayjs(task.reviewed_date).format("DD MMM YYYY, HH:mm") : "—"}</td>
                                             </>}
 

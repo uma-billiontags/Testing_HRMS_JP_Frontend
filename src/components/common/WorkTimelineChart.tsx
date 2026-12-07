@@ -432,7 +432,7 @@ export default function WorkTimelineChart({
                 </span>
                 <span style={{ display: "flex", alignItems: "center", gap: 5 }}>
                     <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#2563eb" }} />
-                    Work: <strong>{schedule.start_time} AM – {schedule.end_time} PM ({schedule.target_work_hours}h target)</strong>
+                    Work: <strong>{dayjs(`1970-01-01T${schedule.start_time}`).format("hh:mm A")} \u2013 {dayjs(`1970-01-01T${schedule.end_time}`).format("hh:mm A")} ({schedule.target_work_hours}h target)</strong>
                 </span>
                 <span style={{ color: "#cbd5e1" }}>•</span>
                 <span style={{ display: "flex", alignItems: "center", gap: 5 }}>
