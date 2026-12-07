@@ -67,16 +67,16 @@ const STATUS_META: Record<string, { label: string; color: string; bg: string }> 
 };
 
 const QUALITY_LABEL: Record<string, string> = {
-    excellent: "Excellent", good: "Good", needs_improvement: "Satisfactory",
-    rework_needed: "Rework Needed", rejected: "Rejected",
+    excellent: "Excellent", good: "Good", satisfactory: "Satisfactory",
+    below_expectations: "Below Expectations", unsatisfactory: "Unsatisfactory",
 };
 
 const QUALITY_META: Record<string, { color: string; bg: string }> = {
     excellent: { color: "var(--green)", bg: "var(--green-bg)" },
     good: { color: "var(--green)", bg: "var(--green-bg)" },
-    needs_improvement: { color: "var(--amber)", bg: "var(--amber-bg)" },
-    rework_needed: { color: "var(--red)", bg: "var(--red-bg)" },
-    rejected: { color: "var(--red)", bg: "var(--red-bg)" },
+    satisfactory: { color: "var(--amber)", bg: "var(--amber-bg)" },
+    below_expectations: { color: "var(--red)", bg: "var(--red-bg)" },
+    unsatisfactory: { color: "var(--red)", bg: "var(--red-bg)" },
 };
 
 function StatusTag({ status }: { status: string }) {

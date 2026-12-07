@@ -285,9 +285,9 @@ const STATUS_CONFIGS: Record<string, StatusMeta> = {
 const REVIEW_QUALITY_OPTIONS = [
     { value: "excellent", label: "Excellent", rating: 5 },
     { value: "good", label: "Good", rating: 4 },
-    { value: "needs_improvement", label: "Satisfactory", rating: 3 },
-    { value: "rework_needed", label: "Below Expectations", rating: 2 },
-    { value: "rejected", label: "Unsatisfactory", rating: 1 },
+    { value: "satisfactory", label: "Satisfactory", rating: 3 },
+    { value: "below_expectations", label: "Below Expectations", rating: 2 },
+    { value: "unsatisfactory", label: "Unsatisfactory", rating: 1 },
 ];
 
 function normalizeStatus(raw: string): StatusMeta {
@@ -1724,9 +1724,9 @@ export default function JiraProjectView({ project, department, mode, initialTab,
         const qualities = [
             { value: "excellent", name: "Excellent", color: "#16a34a" },
             { value: "good", name: "Good", color: "#0d9488" },
-            { value: "needs_improvement", name: "Satisfactory", color: "#2563eb" },
-            { value: "rework_needed", name: "Below Expectations", color: "#d97706" },
-            { value: "rejected", name: "Unsatisfactory", color: "#dc2626" },
+            { value: "satisfactory", name: "Satisfactory", color: "#2563eb" },
+            { value: "below_expectations", name: "Below Expectations", color: "#d97706" },
+            { value: "unsatisfactory", name: "Unsatisfactory", color: "#dc2626" },
         ];
         return qualities.map((quality) => ({
             name: quality.name,
@@ -2424,6 +2424,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                                 <th style={{ padding: "10px 12px", width: 140 }}>Status</th>
                                 <th style={{ padding: "10px 12px", width: 130 }}>Priority</th>
                                 <th style={{ padding: "10px 12px", width: 210, minWidth: 210 }}>Reporter</th>
+                                {activeTab !== "completed" && <th style={{ padding: "10px 12px", minWidth: 150 }}>Created By</th>}
                                 <th style={{ padding: "10px 12px", minWidth: 185 }}>
                                     <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                                         <span>Due Date &amp; Deadline</span>
@@ -2852,8 +2853,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                                                     </div>
                                                 )}
                                             </td>
-
-                                            <td className="jira-table-cell" style={{ whiteSpace: "nowrap", fontSize: 12, color: "#475569" }}>{task.created_by_name || "\u2014"}</td>
+{activeTab !== "completed" && (<td className="jira-table-cell" style={{ whiteSpace: "nowrap", fontSize: 12, color: "#475569" }}>{task.created_by_name || "\u2014"}</td>)}
 
                                             {/* DUE DATE COLUMN (Interactive DatePicker) */}
                                             <td className="jira-table-cell">
@@ -2997,6 +2997,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                                                 <td className="jira-table-cell" style={{ maxWidth: 240, whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 12, color: "#475569" }}>{task.admin_remarks || <span style={{ color: "#94a3b8" }}>—</span>}</td>
                                                 <td className="jira-table-cell" style={{ textAlign: "center" }}>{task.rework_count ?? 0}</td>
                                                 <td className="jira-table-cell" style={{ whiteSpace: "nowrap", fontSize: 12, color: "#475569" }}>{task.approved_by_name || "—"}</td>
+                                                <td className="jira-table-cell" style={{ whiteSpace: "nowrap", fontSize: 12, color: "#475569" }}>{task.created_by_name || "\u2014"}</td>
                                                 <td className="jira-table-cell" style={{ whiteSpace: "nowrap", fontSize: 12, color: "#475569" }}>{task.reviewed_date ? dayjs(task.reviewed_date).format("DD MMM YYYY, HH:mm") : "—"}</td>
                                             </>}
 

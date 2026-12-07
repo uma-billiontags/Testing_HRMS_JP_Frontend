@@ -98,9 +98,9 @@ const PRIORITY_COLOR: Record<string, { color: string; bg: string }> = {
 const QUALITY_META: Record<string, { label: string; color: string; bg: string }> = {
     excellent: { label: "Excellent", color: "var(--green)", bg: "var(--green-bg)" },
     good: { label: "Good", color: "var(--green)", bg: "var(--green-bg)" },
-    needs_improvement: { label: "Satisfactory", color: "var(--amber)", bg: "var(--amber-bg)" },
-    rework_needed: { label: "Rework Needed", color: "var(--red)", bg: "var(--red-bg)" },
-    rejected: { label: "Rejected", color: "var(--red)", bg: "var(--red-bg)" },
+    satisfactory: { label: "Satisfactory", color: "var(--amber)", bg: "var(--amber-bg)" },
+    below_expectations: { label: "Below Expectations", color: "var(--red)", bg: "var(--red-bg)" },
+    unsatisfactory: { label: "Unsatisfactory", color: "var(--red)", bg: "var(--red-bg)" },
 };
 
 function StatusTag({ status }: { status: string }) {
