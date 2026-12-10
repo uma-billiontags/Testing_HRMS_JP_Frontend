@@ -10,6 +10,7 @@ import {
     // CalendarCheck,
     // FolderOpen,
     FolderKanban,
+    Mail,
     // AlarmClock,
     // Mail,
     // Inbox,
@@ -95,7 +96,8 @@ const EMPLOYEE_NAV: NavGroup[] = [
         section: "TASKS",
         items: [
             { label: "Tasks", icon: ClipboardList, to: "/employee/normal_tasks" },
-            { label: "Team Tasks", icon: UsersRound, to: "/employee/team_tasks", isTlOnly: true },
+            { label: "Request", icon: Mail, to: "/employee/task_requests" },
+            { label: "Departments", icon: FolderKanban, to: "/employee/departments", isTlOnly: true },
         ],
     },
     // {

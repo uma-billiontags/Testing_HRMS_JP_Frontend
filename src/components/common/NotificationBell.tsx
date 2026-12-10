@@ -18,6 +18,7 @@ import {
 import { useNavigate } from "react-router-dom";
 import dayjs from "dayjs";
 import relativeTime from "dayjs/plugin/relativeTime";
+import NotificationTaskModal from "./NotificationTaskModal";
 
 dayjs.extend(relativeTime);
 
@@ -43,6 +44,8 @@ interface NotificationItem {
     action_url: string;
     task_id?: string | null;
     sub_task_id?: string | null;
+    task_db_id?: number | null;
+    is_task_in_user_workspace?: boolean;
     is_read: boolean;
     created_at: string;
 }
@@ -236,6 +239,12 @@ export default function NotificationBell() {
     const [notifications, setNotifications] = useState<NotificationItem[]>([]);
     const [open, setOpen] = useState<boolean>(false);
     const [loading, setLoading] = useState<boolean>(false);
+    const [modalTask, setModalTask] = useState<{
+        open: boolean;
+        taskId: number | null;
+        activityTab: "comments" | "request";
+        requestSubTab: "send" | "receive";
+    }>({ open: false, taskId: null, activityTab: "request", requestSubTab: "receive" });
     const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
     // Fetch unread count for badge
@@ -315,6 +324,19 @@ export default function NotificationBell() {
         setOpen(false);
 
         if (item.action_url) {
+            const isTaskRequestLink = item.action_url.includes("activity=request");
+            if (isTaskRequestLink && item.is_task_in_user_workspace === false && item.task_db_id) {
+                const queryPart = item.action_url.split("?")[1] || "";
+                const params = new URLSearchParams(queryPart);
+                const subTab = params.get("request_subtab") === "send" ? "send" : "receive";
+                setModalTask({
+                    open: true,
+                    taskId: item.task_db_id,
+                    activityTab: "request",
+                    requestSubTab: subTab,
+                });
+                return;
+            }
             navigate(item.action_url, { state: { notificationId: item.id, openedAt: Date.now() } });
         }
     };
@@ -491,29 +513,38 @@ export default function NotificationBell() {
     );
 
     return (
-        <Popover
-            content={popoverContent}
-            trigger="click"
-            open={open}
-            onOpenChange={handleOpenChange}
-            placement="bottomRight"
-            arrow={{ pointAtCenter: true }}
-        >
-            <div
-                className="db-icon-btn"
-                title="Notifications"
-                style={{
-                    position: "relative",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    cursor: "pointer",
-                }}
+        <>
+            <Popover
+                content={popoverContent}
+                trigger="click"
+                open={open}
+                onOpenChange={handleOpenChange}
+                placement="bottomRight"
+                arrow={{ pointAtCenter: true }}
             >
-                <Badge count={unreadCount} overflowCount={99} size="small" offset={[2, -2]}>
-                    <BellOutlined style={{ fontSize: 16, color: "var(--text-secondary, #64748b)" }} />
-                </Badge>
-            </div>
-        </Popover>
+                <div
+                    className="db-icon-btn"
+                    title="Notifications"
+                    style={{
+                        position: "relative",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        cursor: "pointer",
+                    }}
+                >
+                    <Badge count={unreadCount} overflowCount={99} size="small" offset={[2, -2]}>
+                        <BellOutlined style={{ fontSize: 16, color: "var(--text-secondary, #64748b)" }} />
+                    </Badge>
+                </div>
+            </Popover>
+            <NotificationTaskModal
+                open={modalTask.open}
+                taskId={modalTask.taskId}
+                initialActivityTab={modalTask.activityTab}
+                initialRequestSubTab={modalTask.requestSubTab}
+                onClose={() => setModalTask((prev) => ({ ...prev, open: false, taskId: null }))}
+            />
+        </>
     );
 }

@@ -1,7 +1,7 @@
 import { useSearchParams } from "react-router-dom";
 import JiraProjectView from "./JiraProjectView";
 
-const TASK_TABS = ["trello", "list", "submitted", "review", "completed", "board", "summary", "timeline", "calendar", "backlog"] as const;
+const TASK_TABS = ["trello", "list", "submitted", "review", "completed", "board", "summary", "calendar", "backlog"] as const;
 type TaskTab = typeof TASK_TABS[number];
 
 export default function AdminTaskWorkspace() {
@@ -9,7 +9,7 @@ export default function AdminTaskWorkspace() {
     const requestedTab = searchParams.get("tab");
     const initialTab: TaskTab = TASK_TABS.includes(requestedTab as TaskTab)
         ? requestedTab as TaskTab
-        : "list";
+        : "summary";
     const requestedTaskId = Number(searchParams.get("task"));
     const initialTaskId = Number.isInteger(requestedTaskId) && requestedTaskId > 0 ? requestedTaskId : null;
 

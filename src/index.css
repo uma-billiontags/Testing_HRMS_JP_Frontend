@@ -12,8 +12,13 @@
   padding: 0;
 }
 
+html {
+  zoom: var(--ui-scale);
+}
+
 body {
   font-family: var(--font-family);
+  background: var(--bg-page);
 }
 
 ::-webkit-scrollbar {
@@ -35,6 +40,9 @@ body {
 ════════════════════════════════════════════════════════════════ */
 
 :root {
+  /* UI scale: at 90% browser zoom the app must look like the old 80% view (80/90). */
+  --ui-scale: 0.8889;
+
   --font-family: 'Poppins', sans-serif;
 
   /* Backgrounds */
@@ -136,7 +144,7 @@ body {
 ════════════════════════════════════════════════════════════════ */
 .db-root {
   display: flex;
-  min-height: 100vh;
+  min-height: calc(100vh / var(--ui-scale));
   background: var(--bg-page);
   color: var(--text-primary);
 }
@@ -146,7 +154,7 @@ body {
 ════════════════════════════════════════════════════════════════ */
 .db-sidebar {
   width: var(--sidebar-width);
-  min-height: 100vh;
+  min-height: calc(100vh / var(--ui-scale));
   background: var(--sb-bg);
   border-right: 1px solid var(--sb-border);
   display: flex;

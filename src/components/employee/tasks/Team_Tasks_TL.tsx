@@ -5,7 +5,7 @@ import JiraProjectView from "../../admin/JiraProjectView";
 import { useAuth } from "../../AuthContext";
 
 const BASE_URL = import.meta.env.VITE_BASE_URL;
-const TASK_TABS = ["trello", "list", "submitted", "review", "completed", "board", "summary", "timeline", "calendar", "backlog"] as const;
+const TASK_TABS = ["trello", "list", "external", "submitted", "review", "completed", "board", "summary", "calendar", "backlog"] as const;
 type TaskTab = typeof TASK_TABS[number];
 
 export default function Team_Tasks_TL() {
@@ -22,7 +22,7 @@ export default function Team_Tasks_TL() {
     const teamTab = requestedTab === "submitted" ? "review" : requestedTab;
     const initialTab: TaskTab = TASK_TABS.includes(teamTab as TaskTab)
         ? teamTab as TaskTab
-        : mode === "normal" ? "trello" : "list";
+        : "summary";
 
     useEffect(() => {
         let mounted = true;

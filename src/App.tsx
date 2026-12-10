@@ -5,15 +5,10 @@ import { AuthProvider, useAuth } from "./components/AuthContext";
 import ProtectedRoute from "./components/ProtectedRoute";
 import Login from "./components/Login";
 import Sidebar from "./components/Sidebar";
-import Approved_Request_Admin from "./components/admin/requests/Approved_Request_Admin";
-import Rejected_Request_Admin from "./components/admin/requests/Rejected_Request_Admin";
 import Reports_Admin from "./components/admin/insights/Reports_Admin";
 import Audit_History_Admin from "./components/admin/insights/Audit_History_Admin";
-import Approved_Request_Employee from "./components/employee/requests/Approved_Request_Employee";
-import Rejected_Request_Employee from "./components/employee/requests/Rejected_Request_Employee";
 import Reports_Employee from "./components/employee/insights/Reports_Employee";
 import Audit_History_Employee from "./components/employee/insights/Audit_History_Employee";
-import Pending_Time_Correction_Request from "./components/admin/requests/Pending_Time_Correction_Request";
 import Admin_Dashboard from "./components/admin/Admin_Dashboard";
 import Departments_Admin from "./components/admin/Departments_Admin";
 import AdminTaskWorkspace from "./components/admin/AdminTaskWorkspace";
@@ -28,6 +23,7 @@ import Attendance_Admin from "./components/admin/attendance/Attendance_Admin";
 import Attendance_Employee from "./components/employee/attendance/Attendance_Employee";
 import EmployeeRequests from "./components/requests/EmployeeRequests";
 import AdminRequests from "./components/requests/AdminRequests";
+import TaskRequestsWorkspace from "./components/requests/TaskRequestsWorkspace";
 import Performance_Report from "./components/common/Performance_Report";
 import Header from "./components/common/Header";
 
@@ -88,6 +84,12 @@ function RootRedirect() {
   return <Navigate to={user.role === "admin" ? "/admin/dashboard" : "/employee/dashboard"} replace />;
 }
 
+function TeamLeadDepartments() {
+  const { user } = useAuth();
+  if (!user?.is_tl) return <Navigate to="/employee/dashboard" replace />;
+  return <Departments_Admin teamLeadView />;
+}
+
 function LegacyAdminTaskRedirect({ tab }: { tab: string }) {
   const location = useLocation();
   const params = new URLSearchParams(location.search);
@@ -124,9 +126,6 @@ function App() {
               <Route path="/admin/completed_tasks" element={<LegacyAdminTaskRedirect tab="completed" />} />
               <Route path="/admin/cancel_tasks" element={<LegacyAdminTaskRedirect tab="list" />} />
 
-              <Route path="/admin/approved_requests" element={<Approved_Request_Admin />} />
-              <Route path="/admin/rejected_requests" element={<Rejected_Request_Admin />} />
-              <Route path="/admin/pending_time_correction_requests" element={<Pending_Time_Correction_Request />} />
               <Route path="/admin/reports" element={<Reports_Admin />} />
               <Route path="/admin/performance" element={<Performance_Report role="admin" />} />
               <Route path="/admin/audit_history" element={<Audit_History_Admin />} />
@@ -141,8 +140,10 @@ function App() {
             <Route element={<DashboardLayout role="employee" />}>
               <Route path="/employee/dashboard" element={<Employee_Dashboard />} />
               <Route path="/employee/normal_tasks" element={<EmployeeJiraTasks mode="normal" pageTitle="Normal Tasks" />} />
+              <Route path="/employee/task_requests" element={<TaskRequestsWorkspace />} />
               <Route path="/employee/recurring_tasks" element={<EmployeeJiraTasks mode="recurring" pageTitle="Recurring Tasks" />} />
               <Route path="/employee/team_tasks" element={<Team_Tasks_TL />} />
+              <Route path="/employee/departments" element={<TeamLeadDepartments />} />
               <Route path="/employee/attendance" element={<Attendance_Employee />} />
               <Route path="/employee/requests" element={<EmployeeRequests />} />
               {/* Keep old links working, but send employees to the current task workspace. */}
@@ -150,8 +151,6 @@ function App() {
               <Route path="/employee/submitted_tasks" element={<Navigate to="/employee/normal_tasks?tab=submitted" replace />} />
               <Route path="/employee/completed_tasks" element={<Navigate to="/employee/normal_tasks?tab=completed" replace />} />
               <Route path="/employee/my_upcoming_tasks" element={<Employee_Upcoming_Tasks />} /> {/* <-- ADD THIS */}
-              <Route path="/employee/approved_requests" element={<Approved_Request_Employee />} />
-              <Route path="/employee/rejected_requests" element={<Rejected_Request_Employee />} />
               <Route path="/employee/reports" element={<Reports_Employee />} />
               <Route path="/employee/performance" element={<Performance_Report role="employee" />} />
               <Route path="/employee/audit_history" element={<Audit_History_Employee />} />

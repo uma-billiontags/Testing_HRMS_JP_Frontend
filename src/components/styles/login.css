@@ -5,8 +5,8 @@
 }
 
 .login-page {
-  min-height: 100vh;
-  min-height: 100svh;
+  min-height: calc(100vh / var(--ui-scale));
+  min-height: calc(100svh / var(--ui-scale));
   width: 100%;
   display: flex;
   flex-direction: column;
@@ -27,7 +27,7 @@
 
 .login-shell {
   width: min(1120px, 100%);
-  min-height: min(650px, calc(100svh - 100px));
+  min-height: min(650px, calc(100svh / var(--ui-scale) - 100px));
   display: grid;
   grid-template-columns: 1.08fr 0.92fr;
   position: relative;

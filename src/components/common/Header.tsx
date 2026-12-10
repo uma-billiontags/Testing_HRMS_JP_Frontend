@@ -2,9 +2,9 @@
 // Top navigation header bar for HRMS
 // Displays current page title with icon and uppercase subtitle, Refresh button, NotificationBell, and active user profile.
 
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
-import { Button } from "antd";
+import { Button, message } from "antd";
 import {
     DashboardOutlined,
     CalendarOutlined,
@@ -41,6 +41,26 @@ interface HeaderConfig {
     title: string;
     subtitle: string;
     icon: React.ReactNode;
+}
+
+interface TodayPunchStatus {
+    has_checked_in: boolean;
+    has_checked_out: boolean;
+    attendance: {
+        in_time: string | null;
+        out_time: string | null;
+    } | null;
+}
+
+function authHeaders(): HeadersInit {
+    try {
+        const raw = localStorage.getItem("task_tracker_auth");
+        if (!raw) return {};
+        const { token } = JSON.parse(raw);
+        return token ? { Authorization: `Token ${token}` } : {};
+    } catch {
+        return {};
+    }
 }
 
 const ROUTE_CONFIGS: Record<string, HeaderConfig> = {
@@ -120,21 +140,6 @@ const ROUTE_CONFIGS: Record<string, HeaderConfig> = {
         subtitle: "Review leave, permission, and time correction requests",
         icon: <MailOutlined />,
     },
-    "/admin/approved_requests": {
-        title: "Approved Requests",
-        subtitle: "History of all approved leave and permission requests",
-        icon: <CheckCircleOutlined />,
-    },
-    "/admin/rejected_requests": {
-        title: "Rejected Requests",
-        subtitle: "History of all rejected requests",
-        icon: <CloseCircleOutlined />,
-    },
-    "/admin/pending_time_correction_requests": {
-        title: "Pending Time Correction Requests",
-        subtitle: "Review and decide employee punch correction requests",
-        icon: <ClockCircleOutlined />,
-    },
     "/admin/team_access": {
         title: "Team Access Control",
         subtitle: "Manage employee and admin login credentials",
@@ -212,16 +217,6 @@ const ROUTE_CONFIGS: Record<string, HeaderConfig> = {
         subtitle: "Send and manage employee leave and permission requests",
         icon: <MailOutlined />,
     },
-    "/employee/approved_requests": {
-        title: "Approved Requests",
-        subtitle: "History of your approved requests",
-        icon: <CheckCircleOutlined />,
-    },
-    "/employee/rejected_requests": {
-        title: "Rejected Requests",
-        subtitle: "History of your rejected requests",
-        icon: <CloseCircleOutlined />,
-    },
     "/employee/reports": {
         title: "My Reports",
         subtitle: "Your task performance summary and productivity metrics",
@@ -249,6 +244,63 @@ export default function Header({ role, userName, sidebarCollapsed = false, onTog
     const { user } = useAuth();
     const location = useLocation();
     const [isRefreshing, setIsRefreshing] = useState(false);
+    const [punchStatus, setPunchStatus] = useState<TodayPunchStatus | null>(null);
+    const [isPunchStatusLoading, setIsPunchStatusLoading] = useState(true);
+    const [isPunching, setIsPunching] = useState(false);
+
+    const fetchPunchStatus = useCallback(async () => {
+        if (role !== "employee") return;
+        try {
+            const response = await fetch(`${import.meta.env.VITE_BASE_URL}/api/attendance/today_status/`, {
+                headers: authHeaders(),
+            });
+            if (!response.ok) throw new Error("Could not load today's attendance status.");
+            const statusData = await response.json();
+            setPunchStatus(statusData);
+            window.dispatchEvent(new CustomEvent("attendance-status-changed", { detail: statusData }));
+        } catch (error) {
+            console.error("Today's attendance status could not be loaded:", error);
+        } finally {
+            setIsPunchStatusLoading(false);
+        }
+    }, [role]);
+
+    useEffect(() => {
+        if (role !== "employee") return;
+        fetchPunchStatus();
+        const timer = window.setInterval(fetchPunchStatus, 30_000);
+        window.addEventListener("focus", fetchPunchStatus);
+        return () => {
+            window.clearInterval(timer);
+            window.removeEventListener("focus", fetchPunchStatus);
+        };
+    }, [fetchPunchStatus, role]);
+
+    const handlePunchToggle = async () => {
+        const isCheckedIn = Boolean(punchStatus?.has_checked_in && !punchStatus?.has_checked_out);
+        const action = isCheckedIn ? "check_out" : "check_in";
+        setIsPunching(true);
+        try {
+            const response = await fetch(`${import.meta.env.VITE_BASE_URL}/api/attendance/${action}/`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json", ...authHeaders() },
+                body: JSON.stringify({}),
+            });
+            const result = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(result.detail || `Could not ${action.replace("_", " ")}.`);
+            message.success(isCheckedIn ? "Checked out for today." : "Checked in for today.");
+            await fetchPunchStatus();
+        } catch (error) {
+            message.error(error instanceof Error ? error.message : "Attendance update failed.");
+            await fetchPunchStatus();
+        } finally {
+            setIsPunching(false);
+        }
+    };
+
+    const hasCheckedIn = Boolean(punchStatus?.has_checked_in);
+    const hasCheckedOut = Boolean(punchStatus?.has_checked_out);
+    const punchButtonLabel = hasCheckedOut ? "Checked Out" : hasCheckedIn ? "Check Out" : "Check In";
 
     const handleRefresh = () => {
         setIsRefreshing(true);
@@ -365,6 +417,30 @@ export default function Header({ role, userName, sidebarCollapsed = false, onTog
                 >
                     Refresh
                 </Button>
+
+                {role === "employee" && (
+                    <Button
+                        onClick={handlePunchToggle}
+                        loading={isPunching || isPunchStatusLoading}
+                        disabled={isPunchStatusLoading || !punchStatus || hasCheckedOut || (hasCheckedIn && !punchStatus?.attendance?.in_time)}
+                        icon={<ClockCircleOutlined />}
+                        style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 6,
+                            height: 32,
+                            padding: "0 12px",
+                            borderRadius: 8,
+                            border: `1px solid ${hasCheckedOut ? "#e2e8f0" : hasCheckedIn ? "#f97316" : "#16a34a"}`,
+                            background: hasCheckedOut ? "#f1f5f9" : hasCheckedIn ? "#f97316" : "#16a34a",
+                            color: hasCheckedOut ? "#64748b" : "#ffffff",
+                            fontSize: 12,
+                            fontWeight: 600,
+                        }}
+                    >
+                        {punchButtonLabel}
+                    </Button>
+                )}
 
                 {/* Notifications */}
                 <NotificationBell />

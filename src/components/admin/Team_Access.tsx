@@ -29,6 +29,7 @@ interface EmployeeCredential {
     password?: string;
     department: string;
     role: string;
+    team_lead_slot?: number | null;
     belong_to_admin?: number | null;
     belong_to_admin_name?: string | null;
     belong_to_admin_email?: string | null;
@@ -48,6 +49,8 @@ interface AdminCredential {
 }
 
 const isTeamLeadRole = (role?: string) => ["tl", "team lead"].includes((role || "").trim().toLowerCase());
+const teamLeadReportingLabel = (member: EmployeeCredential) =>
+    `${member.team_lead_slot ? `TL-${member.team_lead_slot}` : "TL"}: ${member.name}${member.department ? ` (${member.department})` : ""}`;
 
 function PasswordCell({ value }: { value?: string }) {
     const [visible, setVisible] = useState(false);
@@ -114,6 +117,16 @@ export default function Team_Access() {
     const [form] = Form.useForm();
     const watchedRole = Form.useWatch("role", form);
     const isTeamLead = isTeamLeadRole(watchedRole);
+    const watchedDepartment = Form.useWatch("department", form);
+    const occupiedTeamLeadSlots = users
+        .filter((member) => member.id !== editing?.id
+            && isTeamLeadRole(member.role)
+            && (member.department || "").trim().toLowerCase() === String(watchedDepartment || "").trim().toLowerCase()
+            && member.team_lead_slot)
+        .map((member) => member.team_lead_slot as number);
+    const teamLeadSlotOptions = [1, 2, 3]
+        .filter((slot) => !occupiedTeamLeadSlots.includes(slot))
+        .map((slot) => ({ value: slot, label: `TL-${slot}` }));
 
     const [addDeptOpen, setAddDeptOpen] = useState(false);
     const [newDeptName, setNewDeptName] = useState("");
@@ -125,10 +138,10 @@ export default function Team_Access() {
     // ── Admin state ───────────────────────────────────────────────────────
     const [admins, setAdmins] = useState<AdminCredential[]>([]);
     const reportingOptions = [
-        ...admins.map((admin) => ({ value: `admin_${admin.id}`, label: `👑 Admin: ${admin.name} (${admin.email})` })),
+        ...admins.map((admin) => ({ value: `admin_${admin.id}`, label: `👑 Admin: ${admin.name}` })),
         ...(!isTeamLead ? users.filter((member) => isTeamLeadRole(member.role)).map((member) => ({
             value: `tl_${member.id}`,
-            label: `🧑‍💼 TL: ${member.name} (${member.email})`,
+            label: `🧑‍💼 ${teamLeadReportingLabel(member)}`,
         })) : []),
     ];
     const [adminsLoading, setAdminsLoading] = useState(false);
@@ -194,6 +207,7 @@ export default function Team_Access() {
             email: record.email,
             department: record.department || undefined,
             role: record.role,
+            team_lead_slot: record.team_lead_slot ?? undefined,
             reporting_to: record.belong_to_tl
                 ? `tl_${record.belong_to_tl}`
                 : `admin_${record.belong_to_admin || admins[0]?.id}`,
@@ -226,6 +240,7 @@ export default function Team_Access() {
             email: values.email,
             department: values.department || "",
             role: values.role || "",
+            team_lead_slot: isTeamLeadRole(values.role) ? Number(values.team_lead_slot) || null : null,
             belong_to_admin: belong_to_admin,
             belong_to_tl,
             is_active: values.is_active,
@@ -473,13 +488,13 @@ export default function Team_Access() {
             title: "Role",
             dataIndex: "role",
             key: "role",
-            render: (v: string) => (
+            render: (v: string, record: EmployeeCredential) => (
                 v ? (
                     <span style={{
                         fontSize: 11, fontWeight: 600, color: "var(--purple)", background: "var(--purple-bg)",
                         padding: "2px 10px", borderRadius: 6, whiteSpace: "nowrap",
                     }}>
-                        {v}
+                        {isTeamLeadRole(v) ? `TL${record.team_lead_slot ? `-${record.team_lead_slot}` : ""}` : v}
                     </span>
                 ) : <span style={{ color: "var(--text-muted)", fontSize: 12 }}>—</span>
             ),
@@ -490,7 +505,12 @@ export default function Team_Access() {
             render: (_: any, record: EmployeeCredential) => {
                 const tlName = record.belong_to_tl_name || users.find((member) => member.id === record.belong_to_tl)?.name;
                 const adminName = record.belong_to_admin_name || admins.find((admin) => admin.id === record.belong_to_admin)?.name;
-                const reporter = tlName ? `🧑‍💼 TL: ${tlName}` : `👑 Admin: ${adminName || "Admin"}`;
+                const teamLead = users.find((member) => member.id === record.belong_to_tl);
+                const reporter = teamLead
+                    ? teamLeadReportingLabel(teamLead)
+                    : tlName
+                        ? `TL: ${tlName}`
+                        : `Admin: ${adminName || "Admin"}`;
                 return (
                     <span style={{
                         fontSize: 11, fontWeight: 600, color: "var(--purple)", background: "var(--purple-bg)",
@@ -854,6 +874,21 @@ export default function Team_Access() {
                             />
                         </Form.Item>
                     </div>
+
+                    {isTeamLead && (
+                        <Form.Item
+                            label="Team Lead order in department"
+                            name="team_lead_slot"
+                            rules={[{ required: true, message: "Select TL-1, TL-2, or TL-3" }]}
+                            tooltip="Requests are routed by availability and this order. A department can have up to three team leads."
+                        >
+                            <Select
+                                placeholder="Select TL-1, TL-2, or TL-3"
+                                options={teamLeadSlotOptions}
+                                disabled={!watchedDepartment}
+                            />
+                        </Form.Item>
+                    )}
 
                     <div className="db-form-row">
                         <Form.Item label="Role" name="role">

@@ -1,5 +1,5 @@
 import { useEffect, useState, useMemo } from "react";
-import { Input, Button, Spin, Progress, Empty, Tooltip, Modal, message } from "antd";
+import { Input, Button, Spin, Progress, Empty, Tooltip, Modal, message, Select } from "antd";
 import {
     SearchOutlined,
     ReloadOutlined,
@@ -147,16 +147,79 @@ interface ProjectData {
     assignees: string[];
 }
 
-export default function Departments_Admin() {
+export default function Departments_Admin({ teamLeadView = false }: { teamLeadView?: boolean }) {
     const navigate = useNavigate();
     const location = useLocation();
+    const routeParams = new URLSearchParams(location.search);
+    const routeTaskId = Number(routeParams.get("task"));
+    const initialRouteTaskId = Number.isInteger(routeTaskId) && routeTaskId > 0 ? routeTaskId : null;
+    const routeMode = routeParams.get("mode") === "recurring" ? "recurring" : "normal";
     const [departments, setDepartments] = useState<DepartmentData[]>([]);
     const [loading, setLoading] = useState(true);
     const [searchQuery, setSearchQuery] = useState("");
+    const [departmentTab, setDepartmentTab] = useState<"all" | "requests">(() => routeParams.get("department_view") === "requests" ? "requests" : "all");
+    const [requestBadgeCount, setRequestBadgeCount] = useState(0);
+    const [teamLeadDepartment, setTeamLeadDepartment] = useState("");
+    const [selectedTLDepartment, setSelectedTLDepartment] = useState(() => routeParams.get("department_name") || "");
+    const [allDepartmentTaskMode, setAllDepartmentTaskMode] = useState<"normal" | "recurring">(routeMode);
+    const [requestTaskMode, setRequestTaskMode] = useState<"normal" | "recurring">(routeMode);
+    const boardViewStorageKey = teamLeadView ? "tl-departments-board-view-v1" : "admin-departments-board-view-v2";
+    const departmentTabs = teamLeadView ? (
+        <div role="tablist" aria-label="Department views" style={{ display: "inline-flex", alignItems: "center", gap: 3, padding: 5, borderRadius: 11, background: "#f1f2f4", flexShrink: 0 }}>
+            {([
+                { key: "all", label: "All Departments" },
+                { key: "requests", label: `Requests From Other Department${departmentTab !== "requests" && requestBadgeCount > 0 ? ` (${requestBadgeCount})` : ""}` },
+            ] as const).map((tab) => {
+                const active = departmentTab === tab.key;
+                return <button
+                    key={tab.key}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => {
+                        const nextTab = tab.key;
+                        setDepartmentTab(nextTab);
+                        const params = new URLSearchParams(location.search);
+                        params.set("department_view", nextTab);
+                        if (nextTab === "all") {
+                            setSelectedDept(null);
+                            setSelectedMode(null);
+                            setSelectedProject(null);
+                            params.delete("department_request_status");
+                            params.set("department_name", selectedTLDepartment || teamLeadDepartment);
+                        } else {
+                            setRequestTaskMode("normal");
+                            params.set("department_name", teamLeadDepartment);
+                            params.set("department_request_status", "pending");
+                            params.set("mode", "normal");
+                        }
+                        navigate(`${location.pathname}?${params.toString()}`, { replace: true });
+                    }}
+                    style={{
+                        border: "none",
+                        borderRadius: 9,
+                        padding: "9px 14px",
+                        background: active ? "#d14e9a" : "transparent",
+                        color: active ? "#ffffff" : "#4b5563",
+                        fontSize: 14,
+                        fontWeight: 600,
+                        lineHeight: 1.35,
+                        whiteSpace: "nowrap",
+                        cursor: "pointer",
+                        boxShadow: active ? "0 1px 3px rgba(15, 23, 42, 0.12)" : "none",
+                        transition: "background 0.15s ease, color 0.15s ease",
+                    }}
+                >
+                    {tab.label}
+                </button>;
+            })}
+        </div>
+    ) : null;
 
     // Selected department view for drill-down into its projects
     const [savedBoardView] = useState(() => {
-        try { return JSON.parse(sessionStorage.getItem("admin-departments-board-view-v2") || "{}"); }
+        if (teamLeadView) return {};
+        try { return JSON.parse(sessionStorage.getItem(boardViewStorageKey) || "{}"); }
         catch { return {}; }
     });
     const [selectedDept, setSelectedDept] = useState<DepartmentData | null>(savedBoardView.department || null);
@@ -169,14 +232,74 @@ export default function Departments_Admin() {
     const [savingDept, setSavingDept] = useState(false);
 
     useEffect(() => {
+        if (!teamLeadView) return;
+        let cancelled = false;
+        fetch(`${BASE_URL}/api/auth/me/`, { headers: authHeaders() })
+            .then((response) => response.ok ? response.json() : null)
+            .then((profile) => {
+                if (!cancelled) {
+                    const ownDepartment = profile?.department || "";
+                    setTeamLeadDepartment(ownDepartment);
+                    setSelectedTLDepartment((current) => current || ownDepartment);
+                }
+            })
+            .catch(() => {
+                if (!cancelled) setTeamLeadDepartment("");
+            });
+        return () => { cancelled = true; };
+    }, [teamLeadView]);
+
+    useEffect(() => {
+        if (!teamLeadView) return;
+        let cancelled = false;
+        const refreshRequestCount = () => fetch(`${BASE_URL}/api/tasks/notifications/department_requests/count/`, { headers: authHeaders() })
+            .then((response) => response.ok ? response.json() : null)
+            .then((data) => {
+                if (!cancelled && typeof data?.count === "number") setRequestBadgeCount(data.count);
+            })
+            .catch(() => undefined);
+
+        if (departmentTab === "requests") {
+            setRequestBadgeCount(0);
+            fetch(`${BASE_URL}/api/tasks/notifications/department_requests/mark_read/`, {
+                method: "POST",
+                headers: authHeaders(),
+            }).catch(() => undefined);
+            return () => { cancelled = true; };
+        }
+
+        refreshRequestCount();
+        const timer = window.setInterval(refreshRequestCount, 10000);
+        return () => {
+            cancelled = true;
+            window.clearInterval(timer);
+        };
+    }, [teamLeadView, departmentTab]);
+
+    useEffect(() => {
+        if (!teamLeadView) return;
+        const params = new URLSearchParams(location.search);
+        const requestedDepartment = params.get("department_name");
+        if (params.get("department_view") === "requests") {
+            setDepartmentTab("requests");
+            setRequestTaskMode(params.get("mode") === "recurring" ? "recurring" : "normal");
+        } else if (params.get("department_view") === "all") {
+            setDepartmentTab("all");
+        }
+        if (requestedDepartment) setSelectedTLDepartment(requestedDepartment);
+        if (params.get("mode") === "recurring") setAllDepartmentTaskMode("recurring");
+        else if (params.get("mode") === "normal") setAllDepartmentTaskMode("normal");
+    }, [location.search, teamLeadView]);
+
+    useEffect(() => {
         try {
-            sessionStorage.setItem("admin-departments-board-view-v2", JSON.stringify({
+            sessionStorage.setItem(boardViewStorageKey, JSON.stringify({
                 department: selectedDept,
                 mode: selectedMode,
                 project: selectedProject,
             }));
         } catch { /* Keep the department workspace usable if session storage is unavailable. */ }
-    }, [selectedDept, selectedMode, selectedProject]);
+    }, [selectedDept, selectedMode, selectedProject, boardViewStorageKey]);
 
     const handleSaveDepartment = async () => {
         const name = newDeptName.trim();
@@ -274,7 +397,7 @@ export default function Departments_Admin() {
             if (document.visibilityState !== "visible") return;
             try {
                 const response = await fetch(
-                    `${BASE_URL}/api/tasks/departments/projects/?department=${encodeURIComponent(selectedDept.name)}&mode=${selectedMode}`,
+                    `${BASE_URL}/api/tasks/departments/projects/?department=${encodeURIComponent(selectedDept.name)}&mode=${selectedMode}${teamLeadView ? "&scope=department" : ""}`,
                     { headers: authHeaders() }
                 );
                 if (response.ok && !cancelled) setProjects(await response.json());
@@ -307,7 +430,7 @@ export default function Departments_Admin() {
         setProjectsLoading(true);
         try {
             const res = await fetch(
-                `${BASE_URL}/api/tasks/departments/projects/?department=${encodeURIComponent(selectedDept.name)}&mode=${mode}`,
+                `${BASE_URL}/api/tasks/departments/projects/?department=${encodeURIComponent(selectedDept.name)}&mode=${mode}${teamLeadView ? "&scope=department" : ""}`,
                 { headers: authHeaders() }
             );
             if (res.ok) {
@@ -348,14 +471,105 @@ export default function Departments_Admin() {
     const totalMembersCount = departments.reduce((acc, d) => acc + (d.members_count || 0), 0);
     const totalTasksCount = departments.reduce((acc, d) => acc + (d.total_tasks || 0), 0);
 
-    const taskTabs = ["trello", "list", "submitted", "review", "completed", "board", "summary", "timeline", "calendar", "backlog"] as const;
-    const defaultTaskTab = selectedMode === "normal" ? "trello" : "list";
+    const taskTabs = ["trello", "list", "approved_requests", "rejected_requests", "submitted", "review", "completed", "board", "summary", "calendar", "backlog"] as const;
+    const defaultTaskTab = "summary" as const;
     const tabContext = JSON.stringify(["mine", selectedMode || "all", selectedDept?.name || "", selectedProject?.project_name || "general"]);
     const requestedTab = new URLSearchParams(location.search).get("tab");
     const requestedTabContext = new URLSearchParams(location.search).get("tab_context");
+    const selectedDepartmentIsMine = Boolean(teamLeadDepartment && selectedTLDepartment && teamLeadDepartment.trim().toLowerCase() === selectedTLDepartment.trim().toLowerCase());
+    const allDepartmentScope = selectedDepartmentIsMine ? "team" : "department_mine";
+    const allDepartmentTaskTabs = selectedDepartmentIsMine
+        ? taskTabs.filter((tab) => tab !== "approved_requests" && tab !== "rejected_requests")
+        : taskTabs;
+    const allDepartmentTabContext = JSON.stringify([
+        allDepartmentScope,
+        allDepartmentTaskMode,
+        selectedTLDepartment,
+        "general",
+    ]);
+    const initialAllDepartmentTaskTab = requestedTabContext === allDepartmentTabContext && (allDepartmentTaskTabs as readonly string[]).includes(requestedTab || "")
+        ? requestedTab as typeof taskTabs[number]
+        : "summary";
     const initialTaskTab = requestedTabContext === tabContext && taskTabs.includes(requestedTab as typeof taskTabs[number])
         ? requestedTab as typeof taskTabs[number]
         : defaultTaskTab;
+
+    if (teamLeadView && departmentTab === "requests") {
+        return (
+            <div style={{ width: "100%", margin: "-12px 0 0" }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap", marginBottom: 14 }}>
+                    {departmentTabs}
+                </div>
+                {teamLeadDepartment ? (
+                    <JiraProjectView
+                        key={`department-requests-${teamLeadDepartment}-${requestTaskMode}`}
+                        project={{ project_name: "", department: teamLeadDepartment }}
+                        department={{ name: teamLeadDepartment }}
+                        mode={requestTaskMode}
+                        userRole="employee"
+                        taskScope="department_requests"
+                        initialTab="list"
+                        resetTabOnMount
+                        initialTaskId={initialRouteTaskId}
+                        customTitle="Pending Requests From Other Department"
+                        onTaskModeChange={setRequestTaskMode}
+                    />
+                ) : (
+                    <div style={{ display: "grid", placeItems: "center", minHeight: 240 }}>
+                        <Spin tip="Loading task list..." />
+                    </div>
+                )}
+            </div>
+        );
+    }
+
+    if (teamLeadView && departmentTab === "all") {
+        const departmentOptions = Array.from(new Set([
+            teamLeadDepartment,
+            ...departments.map((department) => department.name),
+        ].filter(Boolean))).map((name) => ({ value: name, label: name }));
+        return (
+            <div style={{ width: "100%", margin: "-12px 0 0" }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12, marginBottom: 16 }}>
+                    {departmentTabs}
+                    <Select
+                        aria-label="Select department"
+                        value={selectedTLDepartment || undefined}
+                        options={departmentOptions}
+                        loading={loading && departmentOptions.length <= 1}
+                        onChange={(value) => {
+                            setSelectedTLDepartment(value);
+                            const params = new URLSearchParams(location.search);
+                            params.set("department_view", "all");
+                            params.set("department_name", value);
+                            navigate(`${location.pathname}?${params.toString()}`, { replace: true });
+                        }}
+                        placeholder="Select department"
+                        style={{ width: 280, height: 42, marginLeft: "auto" }}
+                    />
+                </div>
+                {selectedTLDepartment ? (
+                    <JiraProjectView
+                        key={`tl-department-workspace-${selectedTLDepartment}`}
+                        project={{ project_name: "", department: selectedTLDepartment }}
+                        department={{ name: selectedTLDepartment }}
+                        mode={allDepartmentTaskMode}
+                        userRole="employee"
+                        taskScope={allDepartmentScope}
+                        customTitle={allDepartmentTaskMode === "normal" ? "Normal Tasks" : "Recurring Tasks"}
+                        initialTab={initialAllDepartmentTaskTab}
+                        resetTabOnMount
+                        initialTaskId={initialRouteTaskId}
+                        onTaskModeChange={setAllDepartmentTaskMode}
+                    />
+                ) : (
+                    <div style={{ display: "grid", placeItems: "center", minHeight: 240 }}>
+                        <Spin tip="Loading department workspace..." />
+                    </div>
+                )}
+            </div>
+        );
+    }
 
     // If a project or mode is selected, render the Jira Project Workspace (Screenshot Clone)
     if (selectedDept && selectedMode) {
@@ -365,6 +579,7 @@ export default function Departments_Admin() {
                 project={selectedProject || { project_name: "", department: selectedDept.name }}
                 department={selectedDept}
                 mode={selectedMode}
+                taskScope={teamLeadView ? "department" : undefined}
                 initialTab={initialTaskTab}
                 resetTabOnMount
                 onBack={() => {
@@ -438,12 +653,13 @@ export default function Departments_Admin() {
                 style={{
                     display: "flex",
                     justifyContent: "space-between",
-                    alignItems: "flex-start",
+                    alignItems: "center",
                     flexWrap: "wrap",
                     gap: 16,
                     marginBottom: selectedDept ? 24 : 16,
                 }}
             >
+                {departmentTabs}
                 {selectedDept && <div>
                     <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
                         {selectedDept && (
@@ -517,7 +733,7 @@ export default function Departments_Admin() {
                     >
                         Refresh
                     </Button>
-                    {!selectedDept && (
+                    {!selectedDept && !teamLeadView && (
                         <Button
                             type="primary"
                             icon={<PlusOutlined />}
@@ -537,7 +753,7 @@ export default function Departments_Admin() {
             </div>
 
             {/* Quick Metrics Ribbon (Main departments view) */}
-            {!selectedDept && (
+            {!selectedDept && !teamLeadView && (
                 <div
                     style={{
                         display: "grid",
@@ -997,7 +1213,7 @@ export default function Departments_Admin() {
                         }}
                     >
                         <Empty description={searchQuery ? "No departments match your search" : "No departments found. Add a department or team member to get started."}>
-                            {!searchQuery && (
+                        {!searchQuery && !teamLeadView && (
                                 <Button
                                     type="primary"
                                     icon={<PlusOutlined />}

@@ -10,7 +10,7 @@ interface EmployeeJiraTasksProps {
 }
 
 const BASE_URL = import.meta.env.VITE_BASE_URL;
-const TASK_TABS = ["trello", "list", "submitted", "review", "completed", "board", "summary", "timeline", "calendar", "backlog"] as const;
+const TASK_TABS = ["trello", "list", "external", "submitted", "review", "completed", "board", "summary", "calendar", "backlog"] as const;
 type TaskTab = typeof TASK_TABS[number];
 
 export default function EmployeeJiraTasks({ mode, pageTitle }: EmployeeJiraTasksProps) {
@@ -21,7 +21,7 @@ export default function EmployeeJiraTasks({ mode, pageTitle }: EmployeeJiraTasks
     const initialTaskId = Number.isInteger(requestedTaskId) && requestedTaskId > 0 ? requestedTaskId : null;
     const initialTab: TaskTab = TASK_TABS.includes(requestedTab as TaskTab)
         ? requestedTab as TaskTab
-        : mode === "normal" ? "trello" : "list";
+        : "summary";
     const [departmentName, setDepartmentName] = useState<string>("");
     const [loading, setLoading] = useState(true);
 

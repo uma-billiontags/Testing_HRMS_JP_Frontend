@@ -75,7 +75,7 @@ export default function Login() {
 // so this page automatically matches the rest of the app.
 const styles: Record<string, React.CSSProperties> = {
   page: {
-    minHeight: "100vh",
+    minHeight: "calc(100vh / var(--ui-scale))",
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
