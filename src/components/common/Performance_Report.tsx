@@ -1,5 +1,5 @@
 // Performance_Report.tsx
-// Monthly Task Performance & Appraisal Consistency Tracker (Target: 200h / Month)
+// Monthly Task Performance & Appraisal Consistency Tracker (configured daily target per working day)
 // Supports Admin (filter any employee) and regular Employee.
 
 import { useEffect, useState, useCallback } from "react";
@@ -81,6 +81,8 @@ interface ClosedMonthData {
 }
 
 interface PerformanceSummary {
+    daily_target_hours: number;
+    working_day_indices: number[];
     target_hours_per_month: number;
     total_closed_months: number;
     total_target_hours: number;
@@ -147,8 +149,32 @@ interface PerformanceResponse {
     is_tl?: boolean;
     is_admin: boolean;
     closed_months: ClosedMonthData[];
+    current_month?: {
+        month_label: string;
+        as_of_date: string;
+        working_days_elapsed: number;
+        target_hours_to_date: number;
+        assigned_tasks_count: number;
+        completed_tasks_count: number;
+        incomplete_tasks_count: number;
+        assigned_hours: number;
+        completed_hours: number;
+        working_hours: number;
+        avg_rating: number | null;
+        rework_count: number;
+    };
     summary: PerformanceSummary;
     annual_performance?: AnnualPerformance;
+}
+
+function KpiMetric({ label, value, detail, color }: { label: string; value: string; detail: string; color: string }) {
+    return (
+        <div style={{ minWidth: 145, flex: "1 1 145px", padding: "12px 14px", background: "#fff", border: "1px solid var(--border)", borderRadius: 9 }}>
+            <div style={{ fontSize: 11, fontWeight: 700, color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: ".04em" }}>{label}</div>
+            <div style={{ marginTop: 5, fontSize: 23, fontWeight: 750, color }}>{value}</div>
+            <div style={{ marginTop: 3, fontSize: 11, color: "var(--text-secondary)" }}>{detail}</div>
+        </div>
+    );
 }
 
 interface PerformanceReportProps {
@@ -688,6 +714,47 @@ export default function Performance_Report({ role }: Partial<PerformanceReportPr
                 </div>
             )}
 
+            {/* KPI summary is visible to the employee and the authorized reviewer. */}
+            {data?.annual_performance && (
+                <section className="db-card" style={{ padding: "16px 20px", marginBottom: 18 }} aria-label="KPI scorecard">
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap", marginBottom: 12 }}>
+                        <div>
+                            <div style={{ fontSize: 16, fontWeight: 750, color: "var(--text-primary)" }}>KPI scorecard</div>
+                            <div style={{ fontSize: 12, color: "var(--text-secondary)", marginTop: 3 }}>
+                                {data.annual_performance.evaluated_period_label} · {data.annual_performance.evaluated_months_count} closed months
+                            </div>
+                        </div>
+                        <Tag color={data.annual_performance.band_color} style={{ margin: 0, fontWeight: 700 }}>{data.annual_performance.band_name}</Tag>
+                    </div>
+                    <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                        <KpiMetric label="Overall KPI" value={`${data.annual_performance.final_score}%`} detail="Capacity 50% + quality 50%" color={data.annual_performance.band_color} />
+                        <KpiMetric label="Capacity" value={`${data.annual_performance.capacity_percentage}%`} detail={`${data.annual_performance.total_completed_hours}h / ${data.annual_performance.presented_target_hours}h target`} color="#2563eb" />
+                        <KpiMetric label="Quality" value={data.annual_performance.overall_avg_rating === null ? "—" : `${data.annual_performance.overall_avg_rating} / 5`} detail={`${data.annual_performance.quality_percentage}% of quality points`} color="#059669" />
+                        <KpiMetric label="On-time tasks" value={data.annual_performance.overall_on_time_pct === null ? "—" : `${data.annual_performance.overall_on_time_pct}%`} detail="Supporting metric; not in score" color="#7c3aed" />
+                        <KpiMetric label="Rework rounds" value={data.annual_performance.total_reworks.toLocaleString()} detail="Supporting metric; not in score" color="#d97706" />
+                    </div>
+                    <div style={{ marginTop: 12, padding: "10px 12px", borderRadius: 7, background: "#f8fafc", color: "var(--text-secondary)", fontSize: 11.5, lineHeight: 1.55 }}>
+                        <strong>Calculation:</strong> capacity points = min(completed workload hours ÷ total scheduled target hours, 100%) × 50. The scheduled target uses {data.summary.daily_target_hours} hours on each configured working day. Quality points = average reviewed task rating ÷ 5 × 50. The two point values are added for the score out of 100. On-time completion and rework are shown for context and do not change this score. This month is shown separately until the month closes.
+                    </div>
+                </section>
+            )}
+
+            {data?.current_month && (
+                <section className="db-card" style={{ padding: "16px 20px", marginBottom: 18 }} aria-label="Current month KPI">
+                    <div style={{ marginBottom: 12 }}>
+                        <div style={{ fontSize: 16, fontWeight: 750, color: "var(--text-primary)" }}>This month · {data.current_month.month_label}</div>
+                        <div style={{ fontSize: 12, color: "var(--text-secondary)", marginTop: 3 }}>Month-to-date through {dayjs(data.current_month.as_of_date).format("D MMM YYYY")} · shown separately from the closed-month annual score</div>
+                    </div>
+                    <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                        <KpiMetric label="Tasks completed" value={String(data.current_month.completed_tasks_count)} detail={`${data.current_month.incomplete_tasks_count} still open`} color="#059669" />
+                        <KpiMetric label="Workload assigned" value={`${data.current_month.assigned_hours}h`} detail={`${data.current_month.assigned_tasks_count} tasks assigned this month`} color="#2563eb" />
+                        <KpiMetric label="Completed workload" value={`${data.current_month.completed_hours}h`} detail={`${data.current_month.target_hours_to_date}h target MTD · ${data.current_month.working_days_elapsed} workdays × ${data.summary.daily_target_hours}h`} color="#7c3aed" />
+                        <KpiMetric label="Review rating" value={data.current_month.avg_rating === null ? "—" : `${data.current_month.avg_rating} / 5`} detail="Reviewed tasks only" color="#059669" />
+                        <KpiMetric label="Rework rounds" value={String(data.current_month.rework_count)} detail="Completed tasks this month" color="#d97706" />
+                    </div>
+                </section>
+            )}
+
             {/* Annual Performance Assessment Output Section (Calculated when Admin clicks "Calculate Annual Performance") */}
             {showAnnualAssessment && data?.annual_performance && (
                 <div
@@ -802,23 +869,32 @@ export default function Performance_Report({ role }: Partial<PerformanceReportPr
                             </div>
                         </div>
 
-                        {/* Recommended Hike Card */}
+                        {/* Supporting indicators */}
                         <div
                             style={{
-                                background: "linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%)",
-                                border: "1px solid #a7f3d0",
+                                background: "linear-gradient(135deg, #f5f3ff 0%, #ede9fe 100%)",
+                                border: "1px solid #ddd6fe",
                                 borderRadius: 8,
                                 padding: "14px 16px",
                             }}
                         >
-                            <div style={{ fontSize: 11, fontWeight: 600, color: "#065f46", textTransform: "uppercase" }}>
-                                Recommended Annual Hike
+                            <div style={{ fontSize: 11, fontWeight: 600, color: "#5b21b6", textTransform: "uppercase" }}>
+                                Supporting Indicators
                             </div>
-                            <div style={{ fontSize: 26, fontWeight: 800, color: "#047857", margin: "4px 0" }}>
-                                {data.annual_performance.hike_recommendation}
+                            <div style={{ display: "flex", gap: 18, alignItems: "baseline", margin: "9px 0 6px", flexWrap: "wrap" }}>
+                                <div>
+                                    <div style={{ fontSize: 22, fontWeight: 800, color: "#6d28d9" }}>
+                                        {data.annual_performance.overall_on_time_pct === null ? "—" : `${data.annual_performance.overall_on_time_pct}%`}
+                                    </div>
+                                    <div style={{ fontSize: 10.5, color: "#5b21b6" }}>On time</div>
+                                </div>
+                                <div>
+                                    <div style={{ fontSize: 22, fontWeight: 800, color: "#6d28d9" }}>{data.annual_performance.total_reworks}</div>
+                                    <div style={{ fontSize: 10.5, color: "#5b21b6" }}>Rework rounds</div>
+                                </div>
                             </div>
-                            <div style={{ fontSize: 11.5, color: "#059669" }}>
-                                Based on {data.annual_performance.final_score}% overall output score
+                            <div style={{ fontSize: 11, color: "#6b7280" }}>
+                                Context metrics; not included in the score
                             </div>
                         </div>
 
@@ -893,7 +969,7 @@ export default function Performance_Report({ role }: Partial<PerformanceReportPr
                             <div style={{ fontSize: 11, color: "var(--text-muted)", marginBottom: 8 }}>
                                 50% Work Capacity + 50% Work Quality Pillar Contribution
                             </div>
-                            <div style={{ height: 210 }}>
+                            <div style={{ height: 230 }}>
                                 <ResponsiveContainer width="100%" height="100%">
                                     <PieChart>
                                         <Pie
@@ -910,7 +986,12 @@ export default function Performance_Report({ role }: Partial<PerformanceReportPr
                                             ))}
                                         </Pie>
                                         <RechartsTooltip formatter={(v: any, name: any) => [`${v} pts`, String(name)]} />
-                                        <Legend verticalAlign="bottom" height={32} />
+                                        <Legend
+                                            verticalAlign="bottom"
+                                            height={38}
+                                            wrapperStyle={{ fontSize: 11, paddingTop: 8 }}
+                                            formatter={(value) => <span style={{ color: "#64748b", fontSize: 11 }}>{value}</span>}
+                                        />
                                     </PieChart>
                                 </ResponsiveContainer>
                             </div>
@@ -931,23 +1012,27 @@ export default function Performance_Report({ role }: Partial<PerformanceReportPr
                             <div style={{ fontSize: 11, color: "var(--text-muted)", marginBottom: 8 }}>
                                 Consistency across {data.annual_performance.evaluated_months_count} closed months evaluated
                             </div>
-                            <div style={{ height: 210 }}>
+                            <div style={{ height: 230 }}>
                                 <ResponsiveContainer width="100%" height="100%">
                                     <PieChart>
                                         <Pie
                                             data={data.annual_performance.target_met_pie_data.filter((d) => d.value > 0)}
                                             dataKey="value"
                                             cx="50%"
-                                            cy="50%"
-                                            outerRadius={75}
-                                            label={({ name, value }: any) => `${name}: ${value}`}
+                                            cy="45%"
+                                            outerRadius={72}
                                         >
                                             {data.annual_performance.target_met_pie_data.filter((d) => d.value > 0).map((entry, index) => (
                                                 <Cell key={`met-cell-${index}`} fill={entry.color} />
                                             ))}
                                         </Pie>
                                         <RechartsTooltip formatter={(v: any, name: any) => [`${v} months`, String(name)]} />
-                                        <Legend verticalAlign="bottom" height={32} />
+                                        <Legend
+                                            verticalAlign="bottom"
+                                            height={38}
+                                            wrapperStyle={{ fontSize: 11, paddingTop: 8 }}
+                                            formatter={(value) => <span style={{ color: "#64748b", fontSize: 11 }}>{value}</span>}
+                                        />
                                     </PieChart>
                                 </ResponsiveContainer>
                             </div>
@@ -971,7 +1056,7 @@ export default function Performance_Report({ role }: Partial<PerformanceReportPr
                         <InfoCircleOutlined style={{ color: "#4f46e5", fontSize: 13 }} />
                         <span>
                             <strong>Dynamic Month Evaluation:</strong> Calculated for <strong>{data.annual_performance.evaluated_months_count} closed months</strong> ({data.annual_performance.evaluated_period_label}).
-                            When upcoming months (such as October) finish and close, clicking <strong>"Calculate Annual Performance"</strong> will dynamically include newly added months into the target hours ({data.annual_performance.evaluated_months_count + 1} × 200h) and updated pie charts.
+                            When upcoming months finish and close, the annual target will use the configured daily target on each scheduled workday in those months and update the score charts.
                         </span>
                     </div>
                 </div>
@@ -980,9 +1065,9 @@ export default function Performance_Report({ role }: Partial<PerformanceReportPr
             {/* Stat Cards Grid */}
             <div className="db-stat-grid" style={{ marginBottom: 18 }}>
                 <StatCard
-                    label="Monthly Target"
-                    value={`${data?.summary?.target_hours_per_month ?? 200} hrs`}
-                    changeLabel="Standard company target / month"
+                    label="Average Monthly Target"
+                    value={`${data?.summary?.target_hours_per_month ?? 0} hrs`}
+                    changeLabel={`${data?.summary?.daily_target_hours ?? 10} hrs per configured working day`}
                     changeType="neutral"
                 />
                 <StatCard
@@ -1027,7 +1112,7 @@ export default function Performance_Report({ role }: Partial<PerformanceReportPr
             >
                 <div>
                     <div style={{ fontSize: 13, fontWeight: 700, color: "#38bdf8", letterSpacing: "0.03em" }}>
-                        12-MONTH CONSISTENCY TRACKER (Target: 200h / Month):
+                        12-MONTH CONSISTENCY TRACKER (Target: {data?.summary.daily_target_hours ?? 10}h per working day):
                     </div>
                     <div style={{ fontSize: 12, color: "#94a3b8", marginTop: 4 }}>
                         Consistency:{" "}

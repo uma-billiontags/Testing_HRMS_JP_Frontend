@@ -383,13 +383,13 @@ export default function Attendance_Admin() {
     const getStatusTag = (status: string) => {
         switch (status) {
             case "Early":
-                return <Tag color="cyan">Early (&lt;09:30)</Tag>;
+                return <Tag color="cyan">Early (&lt;09:00)</Tag>;
             case "On Time":
-                return <Tag color="green">On Time (09:30)</Tag>;
+                return <Tag color="green">On Time (09:00)</Tag>;
             case "Grace":
-                return <Tag color="gold">Grace (09:31-09:45)</Tag>;
+                return <Tag color="gold">Grace (09:01-09:15)</Tag>;
             case "Late":
-                return <Tag color="volcano">Late (&gt;09:45)</Tag>;
+                return <Tag color="volcano">Late (after 09:15)</Tag>;
             case "Half Day":
                 return <Tag color="magenta">Half Day</Tag>;
             case "Absent":

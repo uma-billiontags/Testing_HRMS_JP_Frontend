@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useMemo } from "react";
+import React, { useEffect, useState, useCallback, useMemo } from "react";
 import {
     Card,
     DatePicker,
@@ -185,15 +185,15 @@ export default function WorkTimelineChart({
 
     // Office schedule
     const schedule: OfficeSchedule = apiResponse?.office_schedule || {
-        start_time: "09:30",
-        end_time: "18:30",
-        total_office_hours: 9.0,
-        target_work_hours: 8.0,
-        break_allowance_hours: 1.0,
+        start_time: "09:00",
+        end_time: "20:00",
+        total_office_hours: 11.0,
+        target_work_hours: 10.0,
+        break_allowance_hours: 65 / 60,
         standard_breaks: [
-            { name: "Morning Refreshment", start: "10:45", end: "11:00", duration_minutes: 15 },
-            { name: "Lunch Break", start: "13:30", end: "14:00", duration_minutes: 30 },
-            { name: "Evening Refreshment", start: "16:45", end: "17:00", duration_minutes: 15 },
+            { name: "Morning Tea Break", start: "11:00", end: "11:10", duration_minutes: 10 },
+            { name: "Lunch Break", start: "13:30", end: "14:10", duration_minutes: 40 },
+            { name: "Evening Tea Break", start: "17:30", end: "17:45", duration_minutes: 15 },
         ],
     };
 
@@ -299,20 +299,20 @@ export default function WorkTimelineChart({
 
                     <div style={{ borderTop: "1px solid #f1f5f9", paddingTop: 8, marginTop: 4 }}>
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                            <span>8h Work Goal:</span>
+                            <span>{schedule.target_work_hours}h Work Goal:</span>
                             {raw.work_target_met ? (
                                 <Tag color="success" style={{ margin: 0, fontWeight: 600 }}>Achieved</Tag>
                             ) : (
                                 <Tag color="warning" style={{ margin: 0, fontWeight: 600 }}>
-                                    {formatMins(Math.max(0, 480 - raw.work_minutes))} remaining
+                                    {formatMins(Math.max(0, schedule.target_work_hours * 60 - raw.work_minutes))} remaining
                                 </Tag>
                             )}
                         </div>
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 4 }}>
-                            <span>1h Break Limit:</span>
+                            <span>{Math.round(schedule.break_allowance_hours * 60)}m Break Limit:</span>
                             {raw.break_exceeded ? (
                                 <Tag color="error" style={{ margin: 0, fontWeight: 600 }}>
-                                    Exceeded by {formatMins(raw.break_minutes - 60)}
+                                    Exceeded by {formatMins(raw.break_minutes - Math.round(schedule.break_allowance_hours * 60))}
                                 </Tag>
                             ) : (
                                 <Tag color="default" style={{ margin: 0, fontWeight: 600 }}>
@@ -359,7 +359,7 @@ export default function WorkTimelineChart({
                         </h2>
                     </div>
                     <p style={{ fontSize: 11, color: "var(--text-muted)", margin: "4px 0 0" }}>
-                        Office Hours: <strong>9:30 AM – 6:30 PM</strong> (9 hrs total) • Target Work: <strong>8 hrs</strong> • Break Allowance: <strong>1 hr</strong>
+                        Office Hours: <strong>{dayjs(`1970-01-01T${schedule.start_time}`).format("h:mm A")} - {dayjs(`1970-01-01T${schedule.end_time}`).format("h:mm A")}</strong> ({schedule.total_office_hours} hrs total) | Target Work: <strong>{schedule.target_work_hours} hrs</strong> | Break Allowance: <strong>{Math.round(schedule.break_allowance_hours * 60)} mins</strong>
                     </p>
                 </div>
 
@@ -432,23 +432,12 @@ export default function WorkTimelineChart({
                 </span>
                 <span style={{ display: "flex", alignItems: "center", gap: 5 }}>
                     <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#2563eb" }} />
-                    Work: <strong>{dayjs(`1970-01-01T${schedule.start_time}`).format("hh:mm A")} \u2013 {dayjs(`1970-01-01T${schedule.end_time}`).format("hh:mm A")} ({schedule.target_work_hours}h target)</strong>
+                    Work: <strong>{dayjs(`1970-01-01T${schedule.start_time}`).format("hh:mm A")} – {dayjs(`1970-01-01T${schedule.end_time}`).format("hh:mm A")} ({schedule.target_work_hours}h target)</strong>
                 </span>
-                <span style={{ color: "#cbd5e1" }}>•</span>
-                <span style={{ display: "flex", alignItems: "center", gap: 5 }}>
-                    <CoffeeOutlined style={{ color: "#c27827" }} />
-                    Tea Break: <strong>10:45 – 11:00 AM (15m)</strong>
-                </span>
-                <span style={{ color: "#cbd5e1" }}>•</span>
-                <span style={{ display: "flex", alignItems: "center", gap: 5 }}>
-                    <CoffeeOutlined style={{ color: "#c27827" }} />
-                    Lunch Break: <strong>1:30 – 2:00 PM or 2:00 – 2:30 PM (30m)</strong>
-                </span>
-                <span style={{ color: "#cbd5e1" }}>•</span>
-                <span style={{ display: "flex", alignItems: "center", gap: 5 }}>
-                    <CoffeeOutlined style={{ color: "#c27827" }} />
-                    Tea Break: <strong>4:45 – 5:00 PM (15m)</strong>
-                </span>
+                {schedule.standard_breaks.map((item) => <React.Fragment key={`${item.name}-${item.start}`}>
+                    <span style={{ color: "#cbd5e1" }}>-</span>
+                    <span style={{ display: "flex", alignItems: "center", gap: 5 }}><CoffeeOutlined style={{ color: "#c27827" }} />{item.name}: <strong>{dayjs(`1970-01-01T${item.start}`).format("h:mm A")} - {dayjs(`1970-01-01T${item.end}`).format("h:mm A")} ({item.duration_minutes}m)</strong></span>
+                </React.Fragment>)}
             </div>
 
             <Spin spinning={loading} tip="Calculating work & break timeline...">
@@ -467,7 +456,7 @@ export default function WorkTimelineChart({
                                         : `Work & Break Allocation (${selectedDate.format("DD MMM YYYY")})`}
                                 </span>
                                 <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
-                                    X-axis: Hours (Max: 9h office day)
+                                    X-axis: Hours (Max: {schedule.total_office_hours}h office day)
                                 </span>
                             </div>
 
@@ -481,8 +470,8 @@ export default function WorkTimelineChart({
                                         <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#f1f5f9" />
                                         <XAxis
                                             type="number"
-                                            domain={[0, 9]}
-                                            ticks={[0, 1.5, 3, 4.5, 6, 7.5, 8, 9]}
+                                            domain={[0, schedule.total_office_hours]}
+                                            ticks={Array.from({ length: Math.ceil(schedule.total_office_hours / 2) + 1 }, (_, i) => Math.min(i * 2, schedule.total_office_hours))}
                                             tickFormatter={(val) => `${val}h`}
                                             tick={{ fontSize: 11, fill: "#64748b" }}
                                         />
@@ -503,13 +492,13 @@ export default function WorkTimelineChart({
                                                 </span>
                                             )}
                                         />
-                                        {/* Target 8h work reference line */}
+                                        {/* Configured work target reference line */}
                                         <ReferenceLine
-                                            x={8}
+                                            x={schedule.target_work_hours}
                                             stroke="#10b981"
                                             strokeDasharray="4 4"
                                             label={{
-                                                value: "8h Work Target",
+                                                value: `${schedule.target_work_hours}h Work Target`,
                                                 position: "top",
                                                 fill: "#10b981",
                                                 fontSize: 10,
@@ -567,19 +556,19 @@ export default function WorkTimelineChart({
                                     </div>
                                     <div style={{ display: "flex", gap: 8 }}>
                                         {singleDayData.work_target_met ? (
-                                            <Tag color="success" icon={<CheckCircleOutlined />}>8h Work Target Met</Tag>
+                                            <Tag color="success" icon={<CheckCircleOutlined />}>{schedule.target_work_hours}h Work Target Met</Tag>
                                         ) : (
                                             <Tag color="warning" icon={<ClockCircleOutlined />}>
-                                                {formatMins(Math.max(0, 480 - singleDayData.work_minutes))} to 8h Goal
+                                                {formatMins(Math.max(0, schedule.target_work_hours * 60 - singleDayData.work_minutes))} to {schedule.target_work_hours}h Goal
                                             </Tag>
                                         )}
                                         {singleDayData.break_exceeded ? (
                                             <Tag color="error" icon={<ExclamationCircleOutlined />}>
-                                                Break Exceeded by {formatMins(singleDayData.break_minutes - 60)}
+                                                Break Exceeded by {formatMins(singleDayData.break_minutes - Math.round(schedule.break_allowance_hours * 60))}
                                             </Tag>
                                         ) : (
                                             <Tag color="cyan" icon={<CoffeeOutlined />}>
-                                                Break: {formatMins(singleDayData.break_minutes)} / 1h allowed
+                                                Break: {formatMins(singleDayData.break_minutes)} / {formatMins(Math.round(schedule.break_allowance_hours * 60))} allowed
                                             </Tag>
                                         )}
                                     </div>
@@ -590,13 +579,13 @@ export default function WorkTimelineChart({
                                     <div style={{ background: "#eff6ff", border: "1px solid #bfdbfe", padding: "10px 14px", borderRadius: 10 }}>
                                         <div style={{ fontSize: 10.5, fontWeight: 700, color: "#1d4ed8", textTransform: "uppercase" }}>Total Work Time</div>
                                         <div style={{ fontSize: 18, fontWeight: 800, color: "#1e3a8a", marginTop: 2 }}>{formatMins(singleDayData.work_minutes)}</div>
-                                        <Progress percent={Math.min(100, Math.round((singleDayData.work_minutes / 480) * 100))} size="small" strokeColor="#2563eb" showInfo={false} />
+                                        <Progress percent={Math.min(100, Math.round((singleDayData.work_minutes / (schedule.target_work_hours * 60)) * 100))} size="small" strokeColor="#2563eb" showInfo={false} />
                                     </div>
 
                                     <div style={{ background: "#fffbeb", border: "1px solid #fde68a", padding: "10px 14px", borderRadius: 10 }}>
                                         <div style={{ fontSize: 10.5, fontWeight: 700, color: "#b45309", textTransform: "uppercase" }}>Total Break Time</div>
                                         <div style={{ fontSize: 18, fontWeight: 800, color: "#92400e", marginTop: 2 }}>{formatMins(singleDayData.break_minutes)}</div>
-                                        <Progress percent={Math.min(100, Math.round((singleDayData.break_minutes / 60) * 100))} size="small" strokeColor="#c27827" showInfo={false} />
+                                        <Progress percent={Math.min(100, Math.round((singleDayData.break_minutes / Math.max(1, schedule.break_allowance_hours * 60)) * 100))} size="small" strokeColor="#c27827" showInfo={false} />
                                     </div>
 
                                     <div style={{ background: "#faf5ff", border: "1px solid #e9d5ff", padding: "10px 14px", borderRadius: 10 }}>
@@ -607,20 +596,15 @@ export default function WorkTimelineChart({
 
                                     <div style={{ background: "#f8fafc", border: "1px solid #e2e8f0", padding: "10px 14px", borderRadius: 10 }}>
                                         <div style={{ fontSize: 10.5, fontWeight: 700, color: "#475569", textTransform: "uppercase" }}>Logged vs Office Span</div>
-                                        <div style={{ fontSize: 18, fontWeight: 800, color: "#1e293b", marginTop: 2 }}>{formatMins(Math.round(singleDayData.total_logged_hours * 60))} / 9h</div>
+                                        <div style={{ fontSize: 18, fontWeight: 800, color: "#1e293b", marginTop: 2 }}>{formatMins(Math.round(singleDayData.total_logged_hours * 60))} / {schedule.total_office_hours}h</div>
                                         <div style={{ fontSize: 11, color: "#64748b", marginTop: 2 }}>Untracked: {formatMins(singleDayData.untracked_minutes)}</div>
                                     </div>
                                 </div>
 
-                                {/* ── Visual Timeline Ribbon (9:30 AM to 6:30 PM) ── */}
+                                {/* ── Visual Timeline Ribbon (9:00 AM to 8:00 PM) ── */}
                                 <div style={{ background: "#f8fafc", borderRadius: 12, border: "1px solid #e2e8f0", padding: "16px 14px", marginBottom: 16 }}>
-                                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, fontWeight: 600, color: "#64748b", marginBottom: 8 }}>
-                                        <span>09:30 AM (Start)</span>
-                                        <span>11:00 AM</span>
-                                        <span>01:30 PM</span>
-                                        <span>03:30 PM</span>
-                                        <span>05:00 PM</span>
-                                        <span>06:30 PM (End)</span>
+                                    <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 5, fontSize: 11, fontWeight: 600, color: "#64748b", marginBottom: 8 }}>
+                                        {[schedule.start_time, ...schedule.standard_breaks.flatMap((item) => [item.start, item.end]), schedule.end_time].map((time, index) => <span key={`${time}-${index}`}>{dayjs(`1970-01-01T${time}`).format("hh:mm A")}{index === 0 ? " (Start)" : index === schedule.standard_breaks.length * 2 + 1 ? " (End)" : ""}</span>)}
                                     </div>
 
                                     {/* Timeline track */}
@@ -635,49 +619,15 @@ export default function WorkTimelineChart({
                                             display: "flex",
                                         }}
                                     >
-                                        {/* Scheduled Break Guide Markers (light dotted overlay) */}
-                                        <div
-                                            title="Scheduled Tea (10:45-11:00)"
-                                            style={{
-                                                position: "absolute",
-                                                left: `${((75) / 540) * 100}%`,
-                                                width: `${(15 / 540) * 100}%`,
-                                                height: "100%",
-                                                background: "rgba(194, 120, 39, 0.15)",
-                                                borderLeft: "1px dashed #c27827",
-                                                borderRight: "1px dashed #c27827",
-                                                zIndex: 1,
-                                                pointerEvents: "none",
-                                            }}
-                                        />
-                                        <div
-                                            title="Scheduled Lunch (1:30-2:00)"
-                                            style={{
-                                                position: "absolute",
-                                                left: `${((240) / 540) * 100}%`,
-                                                width: `${(30 / 540) * 100}%`,
-                                                height: "100%",
-                                                background: "rgba(194, 120, 39, 0.15)",
-                                                borderLeft: "1px dashed #c27827",
-                                                borderRight: "1px dashed #c27827",
-                                                zIndex: 1,
-                                                pointerEvents: "none",
-                                            }}
-                                        />
-                                        <div
-                                            title="Scheduled Tea (4:45-5:00)"
-                                            style={{
-                                                position: "absolute",
-                                                left: `${((435) / 540) * 100}%`,
-                                                width: `${(15 / 540) * 100}%`,
-                                                height: "100%",
-                                                background: "rgba(194, 120, 39, 0.15)",
-                                                borderLeft: "1px dashed #c27827",
-                                                borderRight: "1px dashed #c27827",
-                                                zIndex: 1,
-                                                pointerEvents: "none",
-                                            }}
-                                        />
+                                        {/* Configured break guide markers */}
+                                        {schedule.standard_breaks.map((item) => {
+                                            const [shiftHour, shiftMinute] = schedule.start_time.split(":").map(Number);
+                                            const shiftStartMinutes = shiftHour * 60 + shiftMinute;
+                                            const shiftLength = Math.max(1, schedule.total_office_hours * 60);
+                                            const [breakStartHour, breakStartMinute] = item.start.split(":").map(Number);
+                                            const offset = breakStartHour * 60 + breakStartMinute - shiftStartMinutes;
+                                            return <div key={`${item.name}-${item.start}`} title={`${item.name} (${item.start}-${item.end})`} style={{ position: "absolute", left: `${(offset / shiftLength) * 100}%`, width: `${(item.duration_minutes / shiftLength) * 100}%`, height: "100%", background: "rgba(194, 120, 39, 0.15)", borderLeft: "1px dashed #c27827", borderRight: "1px dashed #c27827", zIndex: 1, pointerEvents: "none" }} />;
+                                        })}
 
                                         {/* Recorded events positioned on the track */}
                                         {singleDayData.events.length === 0 ? (
@@ -687,10 +637,11 @@ export default function WorkTimelineChart({
                                         ) : (
                                             singleDayData.events.map((ev, idx) => {
                                                 const evStart = dayjs(ev.start_time);
-                                                const dayOfficeStart = evStart.clone().hour(9).minute(30).second(0);
+                                                const [startHour, startMinute] = schedule.start_time.split(":").map(Number);
+                                                const dayOfficeStart = evStart.clone().hour(startHour).minute(startMinute).second(0);
                                                 const startOffsetMinutes = Math.max(0, evStart.diff(dayOfficeStart, "minute", true));
-                                                const leftPercent = Math.min(100, Math.max(0, (startOffsetMinutes / 540) * 100));
-                                                const widthPercent = Math.min(100 - leftPercent, Math.max(1.5, (ev.duration_minutes / 540) * 100));
+                                                const leftPercent = Math.min(100, Math.max(0, (startOffsetMinutes / (schedule.total_office_hours * 60)) * 100));
+                                                const widthPercent = Math.min(100 - leftPercent, Math.max(1.5, (ev.duration_minutes / (schedule.total_office_hours * 60)) * 100));
 
                                                 const bg =
                                                     ev.type === "work"

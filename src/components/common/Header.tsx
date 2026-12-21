@@ -155,9 +155,14 @@ const ROUTE_CONFIGS: Record<string, HeaderConfig> = {
         subtitle: "Org-wide task performance and time tracking insights",
         icon: <BarChartOutlined />,
     },
+    "/admin/settings/work-schedule": {
+        title: "Work Schedule Settings",
+        subtitle: "Configure working hours, shift times, working days, and breaks used across dashboard and KPI calculations",
+        icon: <ClockCircleOutlined />,
+    },
     "/admin/performance": {
         title: "Performance & Appraisal Tracker",
-        subtitle: "Monthly Task Performance & Appraisal Consistency Tracker (Target: 200h / Month)",
+        subtitle: "Monthly Task Performance & Appraisal Consistency Tracker (configured daily target)",
         icon: <TrophyOutlined />,
     },
     "/admin/audit_history": {
@@ -224,7 +229,7 @@ const ROUTE_CONFIGS: Record<string, HeaderConfig> = {
     },
     "/employee/performance": {
         title: "My Performance & Appraisal",
-        subtitle: "Monthly Task Performance & Appraisal Consistency Tracker (Target: 200h / Month)",
+        subtitle: "Monthly Task Performance & Appraisal Consistency Tracker (configured daily target)",
         icon: <TrophyOutlined />,
     },
     "/employee/audit_history": {

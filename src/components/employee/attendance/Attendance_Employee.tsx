@@ -205,7 +205,7 @@ export default function Attendance_Employee() {
     const [correctionModalOpen, setCorrectionModalOpen] = useState(false);
     const [correctionTargetDay, setCorrectionTargetDay] = useState<AttendanceDayRecord | null>(null);
     const [correctionType, setCorrectionType] = useState<"in_time" | "out_time">("in_time");
-    const [requestedTime, setRequestedTime] = useState<string>("09:30");
+    const [requestedTime, setRequestedTime] = useState<string>("09:00");
     const [selectedReason, setSelectedReason] = useState<string>("Forgot to Check In");
     const [customReason, setCustomReason] = useState<string>("");
     const [proofFile, setProofFile] = useState<File | null>(null);
@@ -379,7 +379,7 @@ export default function Attendance_Employee() {
             // Cut to HH:mm
             setRequestedTime(existing.slice(0, 5));
         } else {
-            setRequestedTime(type === "in_time" ? "09:30" : "18:30");
+            setRequestedTime(type === "in_time" ? "09:00" : "20:00");
         }
 
         setSelectedReason("Forgot to Check In");
@@ -480,15 +480,15 @@ export default function Attendance_Employee() {
     const getStatusTag = (status: string) => {
         switch (status) {
             case "Early":
-                return <Tag color="cyan">Early (Before 09:30)</Tag>;
+                return <Tag color="cyan">Early (Before 09:00)</Tag>;
             case "On Time":
-                return <Tag color="green">On Time (09:30)</Tag>;
+                return <Tag color="green">On Time (09:00)</Tag>;
             case "Grace":
-                return <Tag color="gold">Grace (09:31 - 09:45)</Tag>;
+                return <Tag color="gold">Grace (09:01 - 09:15)</Tag>;
             case "Late":
-                return <Tag color="volcano">Late Arrival (&gt; 09:45)</Tag>;
+                return <Tag color="volcano">Late Arrival (after 09:15)</Tag>;
             case "Half Day":
-                return <Tag color="magenta">Half Day (&lt; 4.5 hrs)</Tag>;
+                return <Tag color="magenta">Half Day (&lt; 5 hrs)</Tag>;
             case "Absent":
                 return <Tag color="red">Absent</Tag>;
             case "Week Off":
@@ -584,7 +584,7 @@ export default function Attendance_Employee() {
                 <div>
                     
                     <Text type="secondary" style={{ fontSize: 13 }}>
-                        Real-time attendance punch with server time lock. Office hours: 09:30 to 18:30 (Mon - Sat).
+                        Real-time attendance punch with server time lock. Office hours: 09:00 to 20:00 (Mon - Sat).
                     </Text>
                 </div>
 
@@ -813,7 +813,7 @@ export default function Attendance_Employee() {
                                 Company Punch Policy & Rules
                             </div>
                             <div style={{ fontSize: 12, color: "#94A3B8" }}>
-                                Office timing: 09:30 to 18:30 (Railway 24-hr format). Time corrections require TimeChamp screenshot proof.
+                                Office timing: 09:00 to 20:00 (Railway 24-hr format). Time corrections require TimeChamp screenshot proof.
                             </div>
                         </div>
                     </div>
@@ -830,19 +830,19 @@ export default function Attendance_Employee() {
                     >
                         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                             <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#10B981" }} />
-                            <span><strong>On Time:</strong> Up to 09:30</span>
+                            <span><strong>On Time:</strong> 09:00; grace period through 09:15</span>
                         </div>
                         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                             <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#F59E0B" }} />
-                            <span><strong>Grace Period:</strong> 09:31 - 09:45</span>
+                            <span><strong>Grace Period:</strong> 09:01 - 09:15</span>
                         </div>
                         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                             <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#EF4444" }} />
-                            <span><strong>Late Arrival:</strong> After 09:45</span>
+                            <span><strong>Late Arrival:</strong> After 09:15</span>
                         </div>
                         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                             <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#A855F7" }} />
-                            <span><strong>Half Day:</strong> &gt; 13:30 or &lt; 4.5 hrs</span>
+                            <span><strong>Half Day:</strong> 14:00 or later, or under 5 worked hours</span>
                         </div>
                         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                             <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#38BDF8" }} />
@@ -875,7 +875,7 @@ export default function Attendance_Employee() {
                         </div>
                     </div>
                     <div style={{ background: "#FFFFFF", padding: "12px 14px", borderRadius: 10, border: "1px solid #EAECEF" }}>
-                        <div style={{ fontSize: 11, color: "#6B7280", fontWeight: 600, textTransform: "uppercase" }}>Grace (09:31-09:45)</div>
+                        <div style={{ fontSize: 11, color: "#6B7280", fontWeight: 600, textTransform: "uppercase" }}>Grace (09:01-09:15)</div>
                         <div style={{ fontSize: 20, fontWeight: 700, color: "#D97706", marginTop: 2 }}>{monthlySummary.grace}</div>
                     </div>
                     <div style={{ background: "#FFFFFF", padding: "12px 14px", borderRadius: 10, border: "1px solid #EAECEF" }}>
@@ -1430,7 +1430,7 @@ export default function Attendance_Employee() {
                                     }}
                                 />
                                 <div style={{ fontSize: 11, color: "#2563EB", marginTop: 2 }}>
-                                    e.g. 09:30, 13:45, 18:30
+                                    e.g. 09:00, 13:45, 20:00
                                 </div>
                             </div>
                         </div>

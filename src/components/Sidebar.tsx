@@ -11,6 +11,8 @@ import {
     // FolderOpen,
     FolderKanban,
     Mail,
+    Award,
+    Settings2,
     // AlarmClock,
     // Mail,
     // Inbox,
@@ -47,6 +49,7 @@ const ADMIN_NAV: NavGroup[] = [
         section: "MANAGEMENT",
         items: [
             { label: "Team Access", icon: UsersRound, to: "/admin/team_access" },
+            { label: "Work Schedule", icon: Settings2, to: "/admin/settings/work-schedule" },
             // { label: "Attendance", icon: CalendarCheck, to: "/admin/attendance" },
             // { label: "Team Requests", icon: Inbox, to: "/admin/requests" },
         ],
@@ -55,7 +58,7 @@ const ADMIN_NAV: NavGroup[] = [
         section: "INSIGHTS",
         items: [
             { label: "Reports", icon: BarChart3, to: "/admin/reports" },
-            // { label: "Performance", icon: Award, to: "/admin/performance" },
+            { label: "KPI", icon: Award, to: "/admin/performance" },
             { label: "Audit History", icon: History, to: "/admin/audit_history" },
         ],
     },
@@ -112,7 +115,7 @@ const EMPLOYEE_NAV: NavGroup[] = [
         section: "INSIGHTS",
         items: [
             { label: "Reports", icon: BarChart3, to: "/employee/reports" },
-            // { label: "Performance", icon: Award, to: "/employee/performance" },
+            { label: "KPI", icon: Award, to: "/employee/performance" },
             { label: "Audit History", icon: History, to: "/employee/audit_history" },
         ],
     },

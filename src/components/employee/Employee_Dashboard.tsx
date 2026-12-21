@@ -75,6 +75,7 @@ interface Summary {
     monthly_assigned_hours?: number;
     monthly_working_hours?: number;
     monthly_working_days?: number;
+    daily_work_hours?: number;
     monthly_capacity_percentage?: number;
     month_name?: string;
 }
@@ -448,8 +449,8 @@ export default function Employee_Dashboard() {
                     )}
                     <StatCard
                         label="Monthly Task Assigned"
-                        value={`${data?.summary.monthly_assigned_hours ?? 0} / ${data?.summary.monthly_working_hours ?? 216} hrs`}
-                        changeLabel={`Out of ${data?.summary.monthly_working_hours ?? 216} hrs (${data?.summary.monthly_working_days ?? 27} workdays @ 8h)`}
+                        value={`${data?.summary.monthly_assigned_hours ?? 0} / ${data?.summary.monthly_working_hours ?? 0} hrs`}
+                        changeLabel={`Out of ${data?.summary.monthly_working_hours ?? 0} hrs (${data?.summary.monthly_working_days ?? 0} workdays @ ${data?.summary.daily_work_hours ?? 10}h)`}
                         changeType="neutral"
                     />
                     {user?.is_tl && (
@@ -468,7 +469,7 @@ export default function Employee_Dashboard() {
                     />
                 </div>
 
-                {/* ── Weekly Task Allocation Chart (Assigned Hours vs 8h Daily Capacity) ── */}
+                {/* ── Weekly Task Allocation Chart (Assigned Hours vs configured Daily Capacity) ── */}
                 <div style={{ marginTop: 22 }}>
                     <WeeklyTaskAllocationChart
                         role="employee"

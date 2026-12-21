@@ -83,6 +83,7 @@ interface MonthTracking {
     sundays_count: number;
     working_days: number;
     daily_work_hours: number;
+    working_day_indices: number[];
     total_working_hours: number;
     total_team_working_hours?: number;
     assigned_hours: number;
@@ -114,6 +115,7 @@ interface EmployeeDayTracking {
     day_name: string;
     full_day_name: string;
     is_sunday: boolean;
+    is_working_day?: boolean;
     assigned_hours: number;
     target_hours: number;
     task_count: number;
@@ -249,6 +251,7 @@ export default function WeeklyTaskAllocationChart({
                     employee_id: 0, employee_name: day.day_name, date: day.date,
                     day_name: day.day_name, full_day_name: day.full_day_name,
                     is_sunday: day.is_sunday,
+                    is_working_day: day.is_working_day,
                     assigned_hours: day.average_assigned_hours ?? day.assigned_hours,
                     target_hours: day.target_work_hours,
                     task_count: day.task_count, tasks: day.tasks,
@@ -265,8 +268,10 @@ export default function WeeklyTaskAllocationChart({
                 : dayjs(entry.date).day() % PROGRESS_COLORS.length],
         }));
     }, [employeeWeekData, weekData, employeeColorIndex, isAggregate, isDailyView, selectedDate]);
-    const targetDaysMet = (weekData?.days || []).filter((day) => !day.is_sunday &&
-        (isAggregate ? (day.average_assigned_hours ?? day.assigned_hours / employeeCount) : day.assigned_hours) >= 8
+    const dailyTarget = monthData?.daily_work_hours ?? 10;
+    const workdayLabel = (monthData?.working_day_indices || [0,1,2,3,4,5]).map((day) => ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][day]).join("-");
+    const targetDaysMet = (weekData?.days || []).filter((day) => day.is_working_day &&
+        (isAggregate ? (day.average_assigned_hours ?? day.assigned_hours / employeeCount) : day.assigned_hours) >= dailyTarget
     ).length;
     const targetWorkdays = weekData?.total_week_working_days ?? 6;
 
@@ -313,11 +318,11 @@ export default function WeeklyTaskAllocationChart({
                             <Button size="small" type={!isDailyView ? "primary" : "text"} onClick={() => setIsDailyView(false)} style={{ borderRadius: 8, fontWeight: 600, minWidth: 62 }}>Weekly</Button>
                         </div>
                         <Tag color="cyan" style={{ fontSize: 10.5, fontWeight: 600, borderRadius: 6, margin: 0 }}>
-                            {isDailyView ? "8h per employee" : "8h/day ? Mon?Sat (Sunday holiday)"}
+                            {isDailyView ? `${dailyTarget}h per employee` : `${dailyTarget}h/day - ${workdayLabel}`}
                         </Tag>
                     </div>
                     <p style={{ fontSize: 11, color: "var(--text-muted, #64748b)", margin: "4px 0 0" }}>
-                        {isDailyView ? "Assigned task hours by due date compared with 8h daily production capacity" : "Daily assigned hours vs 8h capacity (Mon–Sat working, Sunday holiday)"} · Viewing:{" "}
+                        {isDailyView ? `Assigned task hours by due date compared with ${dailyTarget}h daily production capacity` : `Daily assigned hours vs ${dailyTarget}h capacity (${workdayLabel} working days)`} - Viewing:{" "}
                         <strong>{actorInfo?.name || "All Employees"}</strong>
                         {isAggregate
                             ? ` (${employeeCount} ${isAllEmployees ? "active staff" : "team members"}, displaying individual daily progress)`
@@ -405,11 +410,11 @@ export default function WeeklyTaskAllocationChart({
                     const assigned = isAggregate ? (rows.length ? teamTotal / rows.length : 0) : (rows[0]?.assigned_hours ?? 0);
                     const monthly = isAggregate ? (monthData?.average_assigned_hours ?? 0) : (monthData?.assigned_hours ?? 0);
                     const cards = [
-                        ["Day Assigned Hours", `${assigned}h / 8h`, isAggregate ? `Team total: ${teamTotal}h · ${selectedDate.format("DD MMM YYYY")}` : selectedDate.format("DD MMM YYYY"), "#ec4899"],
-                        [`Month Assigned · ${monthData?.month_name ?? selectedDate.format("MMMM YYYY")}`, `${monthly}h / ${monthData?.total_working_hours ?? 216}h`, `${monthData?.capacity_percentage ?? 0}% capacity · ${monthData?.working_days ?? 0} workdays @ 8h`, "#3b82f6"],
-                        ["Daily Capacity Used", `${Math.round(assigned / 8 * 100)}%`, `${selectedDate.format("DD MMM YYYY")} · 8h target`, "#10b981"],
-                        ["Over-Capacity", String(rows.filter((entry) => entry.assigned_hours > 8).length), "Assigned hours exceed 8h/day", "#f59e0b"],
-                        ["Work Policy & Schedule", "Mon–Sat (6 Days)", "8h/day · Sunday is always holiday", "#9333ea"],
+                        ["Day Assigned Hours", `${assigned}h / ${dailyTarget}h`, isAggregate ? `Team total: ${teamTotal}h · ${selectedDate.format("DD MMM YYYY")}` : selectedDate.format("DD MMM YYYY"), "#ec4899"],
+                        [`Month Assigned · ${monthData?.month_name ?? selectedDate.format("MMMM YYYY")}`, `${monthly}h / ${monthData?.total_working_hours ?? 270}h`, `${monthData?.capacity_percentage ?? 0}% capacity · ${monthData?.working_days ?? 0} workdays @ ${dailyTarget}h`, "#3b82f6"],
+                        ["Daily Capacity Used", `${Math.round(assigned / dailyTarget * 100)}%`, `${selectedDate.format("DD MMM YYYY")} · ${dailyTarget}h target`, "#10b981"],
+                        ["Over-Capacity", String(rows.filter((entry) => entry.assigned_hours > dailyTarget).length), `Assigned hours exceed ${dailyTarget}h/day`, "#f59e0b"],
+                        ["Work Policy & Schedule", workdayLabel, `${dailyTarget}h per configured working day`, "#9333ea"],
                     ];
                     return cards.map(([label, value, detail, color]) => <div key={label} className="wta-metric-card" style={{ borderRadius: 14, padding: "14px 16px" }}>
                         <div style={{ display: "flex", gap: 7, alignItems: "center", color: "#64748b", fontSize: 11 }}><CalendarOutlined style={{ color }} />{label}</div>
@@ -440,10 +445,10 @@ export default function WeeklyTaskAllocationChart({
                         <>
                             <div style={{ fontSize: 18, fontWeight: 700, color: "var(--text-primary, #0f172a)", marginTop: 2 }}>
                                 {weekData?.average_week_assigned_hours ?? 0}{" "}
-                                <span style={{ fontSize: 12, fontWeight: 500, color: "#64748b" }}>/ 48 hrs (Avg/Person)</span>
+                                <span style={{ fontSize: 12, fontWeight: 500, color: "#64748b" }}>/ 60 hrs (Avg/Person)</span>
                             </div>
                             <div style={{ fontSize: 10.5, color: "#64748b", marginTop: 2 }}>
-                                Team Total: {weekData?.total_week_assigned_hours ?? 0}h / {weekData?.total_team_week_hours ?? 144}h ({employeeCount} staff)
+                                Team Total: {weekData?.total_week_assigned_hours ?? 0}h / {weekData?.total_team_week_hours ?? 180}h ({employeeCount} staff)
                             </div>
                         </>
                     ) : (
@@ -451,7 +456,7 @@ export default function WeeklyTaskAllocationChart({
                             <div style={{ fontSize: 18, fontWeight: 700, color: "var(--text-primary, #0f172a)", marginTop: 2 }}>
                                 {weekData?.total_week_assigned_hours ?? 0}{" "}
                                 <span style={{ fontSize: 12, fontWeight: 500, color: "#64748b" }}>
-                                    / {isAggregate ? `${weekData?.total_team_week_hours ?? 144} hrs (Team)` : "48 hrs"}
+                                    / {isAggregate ? `${weekData?.total_team_week_hours ?? 180} hrs (Team)` : "60 hrs"}
                                 </span>
                             </div>
                             <div style={{ fontSize: 10.5, color: "#64748b", marginTop: 2 }}>
@@ -470,10 +475,10 @@ export default function WeeklyTaskAllocationChart({
                         <>
                             <div style={{ fontSize: 18, fontWeight: 700, color: "var(--text-primary, #0f172a)", marginTop: 2 }}>
                                 {monthData?.average_assigned_hours ?? 0}{" "}
-                                <span style={{ fontSize: 12, fontWeight: 500, color: "#64748b" }}>/ {monthData?.total_working_hours ?? 216} hrs (Avg/Person)</span>
+                                <span style={{ fontSize: 12, fontWeight: 500, color: "#64748b" }}>/ {monthData?.total_working_hours ?? 270} hrs (Avg/Person)</span>
                             </div>
                             <div style={{ fontSize: 10.5, color: "#64748b", marginTop: 2 }}>
-                                Team Total: {monthData?.assigned_hours ?? 0}h / {monthData?.total_team_working_hours ?? 648}h ({monthData?.capacity_percentage ?? 0}%)
+                                Team Total: {monthData?.assigned_hours ?? 0}h / {monthData?.total_team_working_hours ?? 810}h ({monthData?.capacity_percentage ?? 0}%)
                             </div>
                         </>
                     ) : (
@@ -481,11 +486,11 @@ export default function WeeklyTaskAllocationChart({
                             <div style={{ fontSize: 18, fontWeight: 700, color: "var(--text-primary, #0f172a)", marginTop: 2 }}>
                                 {monthData?.assigned_hours ?? 0}{" "}
                                 <span style={{ fontSize: 12, fontWeight: 500, color: "#64748b" }}>
-                                    / {isAggregate ? `${monthData?.total_team_working_hours ?? 648} hrs (Team)` : `${monthData?.total_working_hours ?? 216} hrs`}
+                                    / {isAggregate ? `${monthData?.total_team_working_hours ?? 810} hrs (Team)` : `${monthData?.total_working_hours ?? 270} hrs`}
                                 </span>
                             </div>
                             <div style={{ fontSize: 10.5, color: "#64748b", marginTop: 2 }}>
-                                {monthData?.capacity_percentage ?? 0}% capacity ({monthData?.working_days ?? 0} working days @ 8h/day)
+                                {monthData?.capacity_percentage ?? 0}% capacity ({monthData?.working_days ?? 0} working days @ ${dailyTarget}h/day)
                             </div>
                         </>
                     )}
@@ -497,10 +502,10 @@ export default function WeeklyTaskAllocationChart({
                         <CheckCircleOutlined style={{ color: "#10b981" }} /> Work Policy & Schedule
                     </div>
                     <div style={{ fontSize: 14, fontWeight: 700, color: "var(--text-primary, #0f172a)", marginTop: 4 }}>
-                        Mon &ndash; Sat Working (6 Days)
+                        {workdayLabel} Working ({monthData?.working_days ?? 0} Days)
                     </div>
                     <div style={{ fontSize: 10.5, color: "#64748b", marginTop: 2 }}>
-                        Sundays ({monthData?.sundays_count ?? 4} days) are weekly off holidays
+                        Non-working days ({monthData?.sundays_count ?? 0} this month)
                     </div>
                 </div>
 
@@ -511,7 +516,7 @@ export default function WeeklyTaskAllocationChart({
                     </div>
                     <div style={{ fontSize: 18, fontWeight: 700, color: (monthData?.remaining_hours ?? 0) > 0 ? "#2563eb" : "#ef4444", marginTop: 2 }}>
                         {isAggregate && metricMode === "average"
-                            ? `${Math.round(Math.max(0, (monthData?.total_working_hours ?? 216) - (monthData?.average_assigned_hours ?? 0)) * 100) / 100} hrs`
+                            ? `${Math.round(Math.max(0, (monthData?.total_working_hours ?? 270) - (monthData?.average_assigned_hours ?? 0)) * 100) / 100} hrs`
                             : `${monthData?.remaining_hours ?? 0} hrs`}
                     </div>
                     <div style={{ fontSize: 10.5, color: "#64748b", marginTop: 2 }}>
@@ -526,7 +531,7 @@ export default function WeeklyTaskAllocationChart({
                         {targetDaysMet} <span style={{ fontSize: 12, fontWeight: 500, color: "#64748b" }}>/ {targetWorkdays} workdays</span>
                     </div>
                     <div style={{ fontSize: 10.5, color: "#64748b", marginTop: 2 }}>
-                        At least 8 assigned hours per day
+                        At least {dailyTarget} assigned hours per working day
                     </div>
                 </div>
             </div>
@@ -536,37 +541,37 @@ export default function WeeklyTaskAllocationChart({
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, margin: "4px 0 8px" }}>
                     <div>
                         <strong style={{ color: "#0f172a", fontSize: 13 }}>{isDailyView ? selectedDate.format("DD MMM YYYY (dddd)") : (weekData?.week_label || "Selected week")}</strong>
-                        <div style={{ color: "#64748b", fontSize: 11 }}>{isDailyView ? "Daily assigned task hours per employee out of 8h production capacity" : "Daily assigned hours vs 8h capacity (Mon–Sat working, Sunday holiday)"}</div>
+                        <div style={{ color: "#64748b", fontSize: 11 }}>{isDailyView ? `Daily assigned task hours per employee out of ${dailyTarget}h production capacity` : `Daily assigned hours vs ${dailyTarget}h capacity (${workdayLabel} working days)`}</div>
                     </div>
                     <div style={{ display: "flex", gap: 14, color: "#64748b", fontSize: 11, flexWrap: "wrap" }}>
                         <span><i style={{ display: "inline-block", width: 9, height: 9, borderRadius: 3, background: "#d14e9a", marginRight: 5 }} />Assigned hours</span>
                         <span><i style={{ display: "inline-block", width: 9, height: 9, borderRadius: 3, background: "#ef4444", marginRight: 5 }} />Over capacity</span>
                         <span><i style={{ display: "inline-block", width: 9, height: 9, borderRadius: 3, background: "#a1a1aa", marginRight: 5 }} />Sunday off</span>
-                        <span style={{ color: "#0284c7" }}>━ Daily target (8h)</span>
+                        <span style={{ color: "#0284c7" }}>━ Daily target ({dailyTarget}h)</span>
                     </div>
                 </div>
                 <div style={{ height: Math.max(150, progressData.length * (isAggregate ? 26 : 30)), width: "100%", marginTop: 8 }}>
                     <ResponsiveContainer width="100%" height="100%">
                         <BarChart data={progressData} layout="vertical" margin={{ top: 8, right: 65, left: 12, bottom: 8 }}>
                             <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#f1f5f9" />
-                            <XAxis type="number" tickLine={false} stroke="#94a3b8" fontSize={11} domain={[0, (max: number) => Math.max(8, Math.ceil(max))]} ticks={[0, 2, 4, 6, 8]} tickFormatter={(value) => `${value}h`} />
+                            <XAxis type="number" tickLine={false} stroke="#94a3b8" fontSize={11} domain={[0, (max: number) => Math.max(dailyTarget, Math.ceil(max))]} ticks={[0, 2, 4, 6, 8, 10, dailyTarget]} tickFormatter={(value) => `${value}h`} />
                             <YAxis type="category" dataKey="label" stroke="#64748b" fontSize={11} width={isAggregate ? 190 : 75} tickLine={false} />
                             <RechartsTooltip content={({ active, payload }: any) => {
                                 const d = payload?.[0]?.payload as EmployeeDayTracking | undefined;
                                 if (!active || !d) return null;
                                 return <div style={{ background: "white", border: "1px solid #e2e8f0", borderRadius: 9, padding: 12, boxShadow: "0 8px 24px #0002", maxWidth: 340 }}>
                                     <strong>{d.employee_name} - {d.full_day_name}, {dayjs(d.date).format("DD MMM YYYY")}</strong>
-                                    <div style={{ color: "#2563eb", fontWeight: 700, margin: "6px 0" }}>{d.is_sunday ? "Weekly off" : `${d.assigned_hours} / 8 hrs`}</div>
+                                    <div style={{ color: "#2563eb", fontWeight: 700, margin: "6px 0" }}>{d.is_working_day === false ? "Weekly off" : `${d.assigned_hours} / ${dailyTarget} hrs`}</div>
                                     <div style={{ color: "#64748b", fontSize: 11, marginBottom: 5 }}>{d.task_count} task{d.task_count === 1 ? "" : "s"}</div>
                                     {d.tasks?.length ? d.tasks.map((task) => <div key={task.id} style={{ fontSize: 11, padding: "3px 0", borderTop: "1px solid #f1f5f9" }}>{task.sub_task_id || task.task_id}: {task.task_name} <b style={{ float: "right" }}>{task.allotted_time}h</b></div>) : <span style={{ color: "#94a3b8", fontSize: 11 }}>No tasks scheduled</span>}
                                 </div>;
                             }} />
-                            <ReferenceLine x={8} stroke="#0284c7" strokeDasharray="5 4" />
+                            <ReferenceLine x={dailyTarget} stroke="#0284c7" strokeDasharray="5 4" />
                             <Bar dataKey="hours" radius={[0, 6, 6, 0]} maxBarSize={22} isAnimationActive={false}>
-                                {progressData.map((entry) => <Cell key={entry.chartKey} fill={entry.is_sunday ? "#a1a1aa" : entry.hours > 8 ? "#ef4444" : entry.color} />)}
+                                {progressData.map((entry) => <Cell key={entry.chartKey} fill={entry.is_working_day === false ? "#a1a1aa" : entry.hours > dailyTarget ? "#ef4444" : entry.color} />)}
                                 <LabelList dataKey="hours" position="right" content={(props: any) => {
                                     const row = progressData[props.index];
-                                    return row ? <text x={props.x + props.width + 7} y={props.y + props.height / 2} fill="#475569" fontSize={11} dominantBaseline="middle">{row.is_sunday ? "Off" : `${row.hours}/8`}</text> : null;
+                                    return row ? <text x={props.x + props.width + 7} y={props.y + props.height / 2} fill="#475569" fontSize={11} dominantBaseline="middle">{row.is_working_day === false ? "Off" : `${row.hours}/${dailyTarget}`}</text> : null;
                                 }} />
                             </Bar>
                         </BarChart>

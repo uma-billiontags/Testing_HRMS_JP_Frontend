@@ -55,6 +55,7 @@ interface Summary {
     monthly_assigned_hours?: number;
     monthly_working_hours?: number;
     monthly_working_days?: number;
+    daily_work_hours?: number;
     monthly_capacity_percentage?: number;
     month_name?: string;
 }
@@ -314,8 +315,8 @@ export default function Admin_Dashboard() {
                     <StatCard label="Review Pending" value={pendingReviewCount} changeLabel="Awaiting your decision" changeType={pendingReviewCount > 0 ? "down" : "neutral"} />
                     <StatCard
                         label="Monthly Task Assigned"
-                        value={`${data?.summary?.monthly_assigned_hours ?? 0} / ${data?.summary?.monthly_working_hours ?? 216} hrs`}
-                        changeLabel={`${data?.summary?.monthly_working_days ?? 27} workdays @ 8h (${data?.summary?.monthly_capacity_percentage ?? 0}%)`}
+                        value={`${data?.summary?.monthly_assigned_hours ?? 0} / ${data?.summary?.monthly_working_hours ?? 270} hrs`}
+                        changeLabel={`${data?.summary?.monthly_working_days ?? 0} workdays @ ${data?.summary?.daily_work_hours ?? 10}h (${data?.summary?.monthly_capacity_percentage ?? 0}%)`}
                         changeType="neutral"
                     />
                     <StatCard
@@ -326,7 +327,7 @@ export default function Admin_Dashboard() {
                     />
                 </div>
 
-                {/* â”€â”€ Weekly Task Allocation Chart (Assigned Hours vs 8h Daily Capacity) â”€â”€ */}
+                {/* â”€â”€ Weekly Task Allocation Chart (Assigned Hours vs configured Daily Capacity) â”€â”€ */}
                 <div style={{ marginTop: 22 }}>
                     <WeeklyTaskAllocationChart role="admin" />
                 </div>
