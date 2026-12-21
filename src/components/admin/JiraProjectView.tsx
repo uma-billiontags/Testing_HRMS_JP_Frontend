@@ -116,6 +116,8 @@ export interface JiraTask {
     task_id: string;
     sub_task_id: string;
     inter_team_task_id?: string | null;
+    adops_flow_id?: string | null;
+    is_adops_final_task?: boolean;
     inter_team_sequence?: number | null;
     inter_team_total_steps?: number | null;
     inter_team_current_step?: number | null;
@@ -565,6 +567,9 @@ export default function JiraProjectView({ project, department, mode, initialTab,
     const [assigneeHours, setAssigneeHours] = useState<Record<string, number>>({});
     const [recurringWeekdays, setRecurringWeekdays] = useState<number[]>([0, 1, 2, 3, 4, 5]);
     const [interTeamSeriesCount, setInterTeamSeriesCount] = useState(1);
+    const [adopsFlowEnabled, setAdopsFlowEnabled] = useState(false);
+    const [adopsProjectCount, setAdopsProjectCount] = useState(1);
+    const [adopsSeriesCounts, setAdopsSeriesCounts] = useState<number[]>([1]);
 
     // Full Jira Issue Modal Dialog (Screenshots 2, 3, 4)
     const [selectedTask, setSelectedTask] = useState<JiraTask | null>(null);
@@ -989,7 +994,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
     const fetchEmployees = async () => {
         try {
             const res = await fetch(
-                `${BASE_URL}/api/tasks/get_all_employees/?${isDepartmentRequestView && isAdminUser ? "" : taskScope === "department" || taskScope === "department_mine" || taskScope === "department_requests" || taskScope === "team" ? `scope=department&department=${encodeURIComponent(department.name)}` : isTeamLead ? `scope=department&department=${encodeURIComponent(department.name)}` : `department=${encodeURIComponent(department.name)}`}`,
+                `${BASE_URL}/api/tasks/get_all_employees/?${isDepartmentRequestView && isAdminUser ? "" : taskScope === "team" && isTeamLead ? `scope=team&department=${encodeURIComponent(department.name)}` : taskScope === "department" || taskScope === "department_mine" || taskScope === "department_requests" || taskScope === "team" ? `scope=department&department=${encodeURIComponent(department.name)}` : isTeamLead ? `scope=department&department=${encodeURIComponent(department.name)}` : `department=${encodeURIComponent(department.name)}`}`,
                 { headers: authHeaders() }
             );
             if (res.ok) {
@@ -1592,6 +1597,9 @@ export default function JiraProjectView({ project, department, mode, initialTab,
         setMultiAssigneeEnabled(false);
         setAssigneeHours({});
         setInterTeamSeriesCount(1);
+        setAdopsFlowEnabled(false);
+        setAdopsProjectCount(1);
+        setAdopsSeriesCounts([1]);
         createTaskForm.resetFields();
         createTaskForm.setFieldsValue({
             department: department.name,
@@ -1612,6 +1620,58 @@ export default function JiraProjectView({ project, department, mode, initialTab,
             return;
         }
         if (interTeamView) {
+            if (adopsFlowEnabled) {
+                const projects = (Array.isArray(values.adops_projects) ? values.adops_projects : []).map((project: any) => ({
+                    project_name: project?.project_name?.trim(),
+                    series: (Array.isArray(project?.series) ? project.series : []).map((step: any) => ({
+                        task_name: step?.task_name?.trim(), task_details: step?.task_details?.trim() || "",
+                        assigned_to: step?.assigned_to, priority: step?.priority || "medium", reporter: step?.reporter || null,
+                        allotted_hours: Number(step?.allotted_hours || 0), allotted_minutes: Number(step?.allotted_minutes || 0),
+                        start_date: step?.start_date ? step.start_date.format("YYYY-MM-DD") : null,
+                        due_date: step?.due_date ? step.due_date.format("YYYY-MM-DD") : null,
+                        due_time: step?.due_time ? step.due_time.format("HH:mm:ss") : null,
+                    })),
+                }));
+                const final = values.adops_final_task || {};
+                if (projects.length !== adopsProjectCount || projects.some((project: any, index: number) => !project.project_name || project.series.length !== (adopsSeriesCounts[index] || 1) || project.series.some((step: any) => !step.task_name || !step.assigned_to || step.allotted_hours * 60 + step.allotted_minutes <= 0))) {
+                    message.error("Complete every project and series, including assignee and allotted time.");
+                    return;
+                }
+                if (!final.task_name?.trim() || !final.assigned_to || Number(final.allotted_hours || 0) * 60 + Number(final.allotted_minutes || 0) <= 0) {
+                    message.error("Complete the final task, choose one assignee, and enter allotted time.");
+                    return;
+                }
+                const adopsPayload = {
+                    department: department.name, workspace_scope: taskScope, projects,
+                    final_task: {
+                        task_name: final.task_name.trim(), task_details: final.task_details?.trim() || "",
+                        assigned_to: final.assigned_to, priority: final.priority || "medium",
+                        allotted_hours: Number(final.allotted_hours || 0), allotted_minutes: Number(final.allotted_minutes || 0),
+                        start_date: final.start_date ? final.start_date.format("YYYY-MM-DD") : null,
+                        due_date: final.due_date ? final.due_date.format("YYYY-MM-DD") : null,
+                        due_time: final.due_time ? final.due_time.format("HH:mm:ss") : null,
+                    },
+                };
+                setCreateTaskLoading(true);
+                try {
+                    const res = await fetch(`${BASE_URL}/api/tasks/interteam/adops/create/`, {
+                        method: "POST", headers: { ...authHeaders(), "Content-Type": "application/json" }, body: JSON.stringify(adopsPayload),
+                    });
+                    const result = await res.json().catch(() => ({}));
+                    if (!res.ok) { message.error(result.detail || "Failed to create Adops flow."); return; }
+                    message.success(`${result.adops_id} created with ${result.projects.length} projects and a gated final task.`);
+                    setCreateTaskModalOpen(false);
+                    createTaskForm.resetFields();
+                    setAdopsFlowEnabled(false);
+                    setAdopsProjectCount(1);
+                    setAdopsSeriesCounts([1]);
+                    fetchTasks();
+                } catch (err) {
+                    console.error("Adops flow creation failed:", err);
+                    message.error("Network error while creating Adops flow.");
+                } finally { setCreateTaskLoading(false); }
+                return;
+            }
             const series = Array.isArray(values.series) ? values.series : [];
             if (!values.project_name?.trim() || series.length !== interTeamSeriesCount) {
                 message.error("Enter a project name and complete every series.");
@@ -1967,7 +2027,10 @@ export default function JiraProjectView({ project, department, mode, initialTab,
             return true;
         }).sort((a, b) => {
             if (interTeamView && groupBy === "none") {
-                const workflowCompare = (a.inter_team_task_id || a.task_id).localeCompare(b.inter_team_task_id || b.task_id);
+                const aNumber = Number(a.sub_task_id?.match(/^IT-(\d+)$/)?.[1] || 0);
+                const bNumber = Number(b.sub_task_id?.match(/^IT-(\d+)$/)?.[1] || 0);
+                if (aNumber && bNumber && aNumber !== bNumber) return aNumber - bNumber;
+                const workflowCompare = (a.adops_flow_id || a.inter_team_task_id || a.task_id).localeCompare(b.adops_flow_id || b.inter_team_task_id || b.task_id);
                 if (workflowCompare) return workflowCompare;
                 return (a.inter_team_sequence || 0) - (b.inter_team_sequence || 0);
             }
@@ -2751,7 +2814,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                 </div>
 
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    {activeTab === "list" && (interTeamView || !isDepartmentRequestView) && (
+                    {activeTab === "list" && (interTeamView || !isDepartmentRequestView) && !(userRole === "employee" && interTeamView && !isTeamLead) && (
                     <Button
                         type="primary"
                         icon={<PlusOutlined />}
@@ -2952,7 +3015,10 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                                                     onClick={() => openTaskDetailModal(task)}
                                                     title="Click to view details"
                                                 >
-                                                    {task.task_id || "—"}
+                                                    <div>{task.inter_team_task_id || task.task_id || "—"}</div>
+                                                    {task.adops_flow_id && task.inter_team_task_id && (
+                                                        <div style={{ color: "#b42318", fontSize: 9, lineHeight: "12px", fontWeight: 800, marginTop: 2 }}>{task.adops_flow_id}</div>
+                                                    )}
                                                 </span>
                                             </td>}
 
@@ -3158,7 +3224,9 @@ export default function JiraProjectView({ project, department, mode, initialTab,
 
                                             {/* STATUS DROPDOWN PILL (Positioned after Assignee as requested) */}
                                             <td className="jira-table-cell">
-                                                {isAdminUser && activeTab === "review" ? (
+                                                {task.is_adops_final_task && !task.inter_team_is_active && !["cancelled", "completed"].includes(task.task_status) ? (
+                                                    <Tag color="gold" style={{ margin: 0 }} title="This task unlocks after every project in the Adops flow is approved.">Waiting for projects</Tag>
+                                                ) : isAdminUser && activeTab === "review" ? (
                                                     <Tag color="purple" style={{ margin: 0 }}>
                                                         {statusMeta.label}
                                                     </Tag>
@@ -3827,7 +3895,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                         }}
                     >
                         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                            {activeTab === "list" && (interTeamView || !isDepartmentRequestView) && (
+                            {activeTab === "list" && (interTeamView || !isDepartmentRequestView) && !(userRole === "employee" && interTeamView && !isTeamLead) && (
                             <button
                                 disabled={!canCreateOrWork}
                                 title={!canCreateOrWork ? "Check in before creating a task" : undefined}
@@ -5664,6 +5732,9 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                     setMultiAssigneeEnabled(false);
                     setAssigneeHours({});
                     setInterTeamSeriesCount(1);
+                    setAdopsFlowEnabled(false);
+                    setAdopsProjectCount(1);
+                    setAdopsSeriesCounts([1]);
                 }}
                 footer={null}
                 width={interTeamView ? 1320 : 650}
@@ -5688,6 +5759,81 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                 >
                     {interTeamView ? (
                         <>
+                            <div style={{ marginBottom: 14 }}>
+                                <Checkbox checked={adopsFlowEnabled} onChange={(event) => setAdopsFlowEnabled(event.target.checked)} style={{ color: "#1e293b", fontWeight: 600 }}>Adops Team Flow</Checkbox>
+                            </div>
+                            {adopsFlowEnabled ? (
+                                <>
+                                    <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 14 }}>
+                                        <span style={{ fontWeight: 700, fontSize: 11.5, color: "#1e293b" }}>NUMBER OF PROJECTS</span>
+                                        <InputNumber min={1} max={20} precision={0} value={adopsProjectCount} onChange={(value) => {
+                                            const count = Math.max(1, Math.min(20, Number(value) || 1));
+                                            setAdopsProjectCount(count);
+                                            setAdopsSeriesCounts((current) => Array.from({ length: count }, (_, index) => current[index] || 1));
+                                        }} style={{ width: 100 }} />
+                                        <span style={{ color: "#64748b", fontSize: 12 }}>Each project has its own sequential series.</span>
+                                        <span style={{ color: "#a21caf", fontSize: 12, fontWeight: 700, marginLeft: "auto" }}>TOTAL SUBTASKS INCLUDING FINAL: {adopsSeriesCounts.slice(0, adopsProjectCount).reduce((total, count) => total + count, 0) + 1}</span>
+                                    </div>
+                                    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 14, paddingBottom: 10 }}>
+                                        {Array.from({ length: adopsProjectCount }, (_, projectIndex) => (
+                                            <section key={projectIndex} style={{ width: "100%", minWidth: 0, border: "1px solid #c7d2fe", borderRadius: 10, padding: 14, background: "#f8faff" }}>
+                                                <div style={{ color: "#3730a3", fontWeight: 700, marginBottom: 8 }}>Project {String.fromCharCode(65 + projectIndex)}</div>
+                                                <Form.Item name={["adops_projects", projectIndex, "project_name"]} label="PROJECT NAME" rules={[{ required: true, message: "Project name is required" }]}><Input placeholder="e.g. Superbae" /></Form.Item>
+                                                <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
+                                                    <span style={{ fontWeight: 700, fontSize: 11 }}>NUMBER OF SERIES</span>
+                                                    <InputNumber min={1} max={20} precision={0} value={adopsSeriesCounts[projectIndex] || 1} onChange={(value) => {
+                                                        const count = Math.max(1, Math.min(20, Number(value) || 1));
+                                                        setAdopsSeriesCounts((current) => current.map((item, index) => index === projectIndex ? count : item));
+                                                        const projects = createTaskForm.getFieldValue("adops_projects") || [];
+                                                        const existing = projects[projectIndex]?.series || [];
+                                                        projects[projectIndex] = { ...(projects[projectIndex] || {}), series: Array.from({ length: count }, (_, index) => existing[index] || { priority: "medium", allotted_hours: 0, allotted_minutes: 0 }) };
+                                                        createTaskForm.setFieldsValue({ adops_projects: projects });
+                                                    }} style={{ width: 76 }} />
+                                                </div>
+                                                <div style={{ display: "flex", gap: 10, overflowX: "auto" }}>
+                                                    {Array.from({ length: adopsSeriesCounts[projectIndex] || 1 }, (_, seriesIndex) => (
+                                                        <div key={seriesIndex} style={{ flex: "0 0 340px", width: 340, border: "1px solid #e5d4fa", borderRadius: 10, padding: 12, background: "#fcfaff" }}>
+                                                            <div style={{ color: "#6d28d9", fontWeight: 700, marginBottom: 8 }}>Series {seriesIndex + 1}</div>
+                                                            <Form.Item name={["adops_projects", projectIndex, "series", seriesIndex, "task_name"]} label="TASK NAME" rules={[{ required: true, message: "Task name is required" }]}><Input placeholder="What needs to be done?" /></Form.Item>
+                                                            <Form.Item name={["adops_projects", projectIndex, "series", seriesIndex, "task_details"]} label="TASK DETAILS / DESCRIPTION"><Input.TextArea rows={3} placeholder="Add instructions or context..." /></Form.Item>
+                                                            <Form.Item name={["adops_projects", projectIndex, "series", seriesIndex, "assigned_to"]} label="ASSIGNEE" rules={[{ required: true, message: "Select an assignee" }]}><Select placeholder="Select assignee" allowClear options={employees.map((employee) => ({ value: employee.id, label: employeeOptionLabel(employee) }))} /></Form.Item>
+                                                            <Form.Item name={["adops_projects", projectIndex, "series", seriesIndex, "priority"]} label="PRIORITY" initialValue="medium"><Select options={[{ value: "high", label: "High" }, { value: "medium", label: "Medium" }, { value: "low", label: "Low" }]} /></Form.Item>
+                                                            <Form.Item name={["adops_projects", projectIndex, "series", seriesIndex, "reporter"]} label="REPORTER"><Select placeholder="Select reporter" allowClear options={reporters.map((reporter) => ({ value: reporter.key, label: reporterOptionLabel(reporter) }))} /></Form.Item>
+                                                            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                                                                <Form.Item name={["adops_projects", projectIndex, "series", seriesIndex, "allotted_hours"]} label="HOURS"><InputNumber min={0} style={{ width: "100%" }} /></Form.Item>
+                                                                <Form.Item name={["adops_projects", projectIndex, "series", seriesIndex, "allotted_minutes"]} label="MINUTES"><InputNumber min={0} max={59} style={{ width: "100%" }} /></Form.Item>
+                                                            </div>
+                                                            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 5 }}>
+                                                                <Form.Item name={["adops_projects", projectIndex, "series", seriesIndex, "start_date"]} label="START"><DatePicker format="DD MMM YYYY" style={{ width: "100%" }} /></Form.Item>
+                                                                <Form.Item name={["adops_projects", projectIndex, "series", seriesIndex, "due_date"]} label="DUE DATE"><DatePicker format="DD MMM YYYY" style={{ width: "100%" }} /></Form.Item>
+                                                                <Form.Item name={["adops_projects", projectIndex, "series", seriesIndex, "due_time"]} label="DEADLINE"><TimePicker format="hh:mm A" use12Hours style={{ width: "100%" }} /></Form.Item>
+                                                            </div>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            </section>
+                                        ))}
+                                    </div>
+                                    <section style={{ width: "100%", border: "1px solid #f0b6d7", borderRadius: 10, padding: 16, background: "#fff8fc", marginTop: 8 }}>
+                                        <div style={{ color: "#a21caf", fontWeight: 700, fontSize: 15, marginBottom: 12 }}>Final Task — released after all projects are complete</div>
+                                        <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 2fr) minmax(180px, 1fr) minmax(140px, 0.7fr)", gap: 12 }}>
+                                            <Form.Item name={["adops_final_task", "task_name"]} label="FINAL TASK NAME" rules={[{ required: true, message: "Enter the final task name" }]}><Input placeholder="What happens after all projects finish?" /></Form.Item>
+                                            <Form.Item name={["adops_final_task", "assigned_to"]} label="FINAL ASSIGNEE" rules={[{ required: true, message: "Select one final assignee" }]}><Select placeholder="Select one person" allowClear options={employees.map((employee) => ({ value: employee.id, label: employeeOptionLabel(employee) }))} /></Form.Item>
+                                            <Form.Item name={["adops_final_task", "priority"]} label="PRIORITY" initialValue="medium"><Select options={[{ value: "high", label: "High" }, { value: "medium", label: "Medium" }, { value: "low", label: "Low" }]} /></Form.Item>
+                                        </div>
+                                        <Form.Item name={["adops_final_task", "task_details"]} label="TASK DETAILS / DESCRIPTION"><Input.TextArea rows={3} placeholder="Add instructions or context for the final task..." /></Form.Item>
+                                        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                                            <Form.Item name={["adops_final_task", "allotted_hours"]} label="ALLOTTED HOURS"><InputNumber min={0} max={999999} step={1} style={{ width: "100%" }} /></Form.Item>
+                                            <Form.Item name={["adops_final_task", "allotted_minutes"]} label="ALLOTTED MINUTES"><InputNumber min={0} max={59} step={5} style={{ width: "100%" }} /></Form.Item>
+                                        </div>
+                                        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10 }}>
+                                            <Form.Item name={["adops_final_task", "start_date"]} label="START DATE"><DatePicker format="DD MMM YYYY" style={{ width: "100%" }} /></Form.Item>
+                                            <Form.Item name={["adops_final_task", "due_date"]} label="END / DUE DATE"><DatePicker format="DD MMM YYYY" style={{ width: "100%" }} /></Form.Item>
+                                            <Form.Item name={["adops_final_task", "due_time"]} label="DEADLINE TIME"><TimePicker format="hh:mm A" use12Hours style={{ width: "100%" }} /></Form.Item>
+                                        </div>
+                                    </section>
+                                </>
+                            ) : <>
                             <Form.Item
                                 name="project_name"
                                 label={<span style={{ fontWeight: 700, fontSize: 11.5, letterSpacing: "0.5px", color: "#1e293b", textTransform: "uppercase" }}>PROJECT NAME</span>}
@@ -5696,7 +5842,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                                 <Input placeholder="e.g. Superbae" style={{ borderRadius: 6 }} />
                             </Form.Item>
 
-                            <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 14 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 14, flexWrap: "wrap" }}>
                                 <span style={{ fontWeight: 700, fontSize: 11.5, letterSpacing: "0.5px", color: "#1e293b", textTransform: "uppercase" }}>NUMBER OF SERIES</span>
                                 <InputNumber
                                     min={1}
@@ -5765,6 +5911,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                                     </div>
                                 ))}
                             </div>
+                            </>}
                         </>
                     ) : (
                     <>
