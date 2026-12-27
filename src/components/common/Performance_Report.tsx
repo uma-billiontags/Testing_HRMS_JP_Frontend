@@ -29,6 +29,7 @@ import {
 import type { ColumnsType } from "antd/es/table";
 import dayjs from "dayjs";
 import { useAuth } from "../AuthContext";
+import MyKpiProgress from "./MyKpiProgress";
 
 const BASE_URL = import.meta.env.VITE_BASE_URL;
 
@@ -346,8 +347,20 @@ export default function Performance_Report({ role }: Partial<PerformanceReportPr
     }, [selectedYear, selectedEmployeeId]);
 
     useEffect(() => {
-        fetchPerformance();
-    }, [fetchPerformance]);
+        if (effectiveRole === "admin") {
+            fetchPerformance();
+        } else {
+            setLoading(false);
+        }
+    }, [effectiveRole, fetchPerformance]);
+
+    if (effectiveRole === "employee") {
+        return (
+            <div style={{ maxWidth: 1300, margin: "0 auto" }}>
+                <MyKpiProgress />
+            </div>
+        );
+    }
 
     const handleExportCsv = () => {
         if (!data || !data.closed_months.length) {

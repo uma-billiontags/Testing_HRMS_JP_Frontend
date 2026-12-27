@@ -20,7 +20,7 @@ function authHeaders(): HeadersInit {
 }
 
 type TaskStatus =
-    | "not_started" | "in_progress" | "paused" | "submitted"
+    | "not_started" | "in_progress" | "paused" | "submitted" | "missed" | "expired" | "rejected"
     | "rework_needed" | "resubmitted" | "completed" | "on_hold" | "cancelled" | "archived";
 
 function StatCard({ label, value, changeLabel, changeType }: {

@@ -58,7 +58,7 @@ const ADMIN_NAV: NavGroup[] = [
         section: "INSIGHTS",
         items: [
             { label: "Reports", icon: BarChart3, to: "/admin/reports" },
-            { label: "KPI", icon: Award, to: "/admin/performance" },
+            { label: "KPI", icon: Award, to: "/admin/kpi" },
             { label: "Audit History", icon: History, to: "/admin/audit_history" },
         ],
     },

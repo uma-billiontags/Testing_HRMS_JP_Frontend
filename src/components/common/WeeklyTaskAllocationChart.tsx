@@ -48,11 +48,11 @@ function authHeaders(): HeadersInit {
 }
 
 interface TaskSummary {
-    id: number;
+    id: number | string;
     task_id: string;
     sub_task_id: string | null;
     task_name: string;
-    allotted_time: number;
+    tracked_hours: number;
     assignee_name: string | null;
     priority: string | null;
     status: string;
@@ -69,6 +69,8 @@ interface DayTracking {
     team_target_work_hours?: number;
     assigned_hours: number;
     average_assigned_hours?: number;
+    tracked_hours: number;
+    average_tracked_hours?: number;
     available_hours: number;
     overtime_hours: number;
     task_count: number;
@@ -88,6 +90,10 @@ interface MonthTracking {
     total_team_working_hours?: number;
     assigned_hours: number;
     average_assigned_hours?: number;
+    tracked_hours: number;
+    average_tracked_hours?: number;
+    tracked_capacity_percentage?: number;
+    remaining_tracked_hours?: number;
     capacity_percentage: number;
     remaining_hours: number;
     task_count: number;
@@ -103,6 +109,9 @@ interface WeekTracking {
     total_team_week_hours?: number;
     total_week_assigned_hours: number;
     average_week_assigned_hours?: number;
+    total_week_tracked_hours: number;
+    average_week_tracked_hours?: number;
+    tracked_capacity_percentage?: number;
     week_capacity_percentage: number;
     days: DayTracking[];
 }
@@ -117,6 +126,7 @@ interface EmployeeDayTracking {
     is_sunday: boolean;
     is_working_day?: boolean;
     assigned_hours: number;
+    tracked_hours: number;
     target_hours: number;
     task_count: number;
     tasks: TaskSummary[];
@@ -252,7 +262,7 @@ export default function WeeklyTaskAllocationChart({
                     day_name: day.day_name, full_day_name: day.full_day_name,
                     is_sunday: day.is_sunday,
                     is_working_day: day.is_working_day,
-                    assigned_hours: day.average_assigned_hours ?? day.assigned_hours,
+                    tracked_hours: day.average_tracked_hours ?? day.tracked_hours,
                     target_hours: day.target_work_hours,
                     task_count: day.task_count, tasks: day.tasks,
                 }))
@@ -261,7 +271,7 @@ export default function WeeklyTaskAllocationChart({
             ...entry,
             chartKey: `${entry.employee_id}-${entry.date}-${index}`,
             label: isDailyView ? entry.employee_name : entry.day_name,
-            hours: entry.assigned_hours,
+            hours: entry.tracked_hours,
             target: entry.target_hours,
             color: PROGRESS_COLORS[isDailyView
                 ? (employeeColorIndex.get(String(entry.employee_id)) ?? index) % PROGRESS_COLORS.length
@@ -271,7 +281,7 @@ export default function WeeklyTaskAllocationChart({
     const dailyTarget = monthData?.daily_work_hours ?? 10;
     const workdayLabel = (monthData?.working_day_indices || [0,1,2,3,4,5]).map((day) => ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][day]).join("-");
     const targetDaysMet = (weekData?.days || []).filter((day) => day.is_working_day &&
-        (isAggregate ? (day.average_assigned_hours ?? day.assigned_hours / employeeCount) : day.assigned_hours) >= dailyTarget
+        (isAggregate ? (day.average_tracked_hours ?? day.tracked_hours / employeeCount) : day.tracked_hours) >= dailyTarget
     ).length;
     const targetWorkdays = weekData?.total_week_working_days ?? 6;
 
@@ -322,7 +332,7 @@ export default function WeeklyTaskAllocationChart({
                         </Tag>
                     </div>
                     <p style={{ fontSize: 11, color: "var(--text-muted, #64748b)", margin: "4px 0 0" }}>
-                        {isDailyView ? `Assigned task hours by due date compared with ${dailyTarget}h daily production capacity` : `Daily assigned hours vs ${dailyTarget}h capacity (${workdayLabel} working days)`} - Viewing:{" "}
+                        {isDailyView ? `Actual timer hours tracked per day compared with ${dailyTarget}h daily production capacity` : `Daily tracked hours vs ${dailyTarget}h capacity (${workdayLabel} working days)`} - Viewing:{" "}
                         <strong>{actorInfo?.name || "All Employees"}</strong>
                         {isAggregate
                             ? ` (${employeeCount} ${isAllEmployees ? "active staff" : "team members"}, displaying individual daily progress)`
@@ -406,14 +416,14 @@ export default function WeeklyTaskAllocationChart({
             {isDailyView && <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(175px, 1fr))", gap: 12, marginBottom: 18 }}>
                 {(() => {
                     const rows = employeeWeekData.filter((entry) => entry.date === selectedDate.format("YYYY-MM-DD"));
-                    const teamTotal = rows.reduce((sum, entry) => sum + entry.assigned_hours, 0);
-                    const assigned = isAggregate ? (rows.length ? teamTotal / rows.length : 0) : (rows[0]?.assigned_hours ?? 0);
-                    const monthly = isAggregate ? (monthData?.average_assigned_hours ?? 0) : (monthData?.assigned_hours ?? 0);
+                    const teamTotal = rows.reduce((sum, entry) => sum + entry.tracked_hours, 0);
+                    const tracked = isAggregate ? (rows.length ? teamTotal / rows.length : 0) : (rows[0]?.tracked_hours ?? 0);
+                    const monthly = isAggregate ? (monthData?.average_tracked_hours ?? 0) : (monthData?.tracked_hours ?? 0);
                     const cards = [
-                        ["Day Assigned Hours", `${assigned}h / ${dailyTarget}h`, isAggregate ? `Team total: ${teamTotal}h · ${selectedDate.format("DD MMM YYYY")}` : selectedDate.format("DD MMM YYYY"), "#ec4899"],
-                        [`Month Assigned · ${monthData?.month_name ?? selectedDate.format("MMMM YYYY")}`, `${monthly}h / ${monthData?.total_working_hours ?? 270}h`, `${monthData?.capacity_percentage ?? 0}% capacity · ${monthData?.working_days ?? 0} workdays @ ${dailyTarget}h`, "#3b82f6"],
-                        ["Daily Capacity Used", `${Math.round(assigned / dailyTarget * 100)}%`, `${selectedDate.format("DD MMM YYYY")} · ${dailyTarget}h target`, "#10b981"],
-                        ["Over-Capacity", String(rows.filter((entry) => entry.assigned_hours > dailyTarget).length), `Assigned hours exceed ${dailyTarget}h/day`, "#f59e0b"],
+                        ["Day Tracked Hours", `${tracked}h / ${dailyTarget}h`, isAggregate ? `Team total: ${teamTotal}h · ${selectedDate.format("DD MMM YYYY")}` : selectedDate.format("DD MMM YYYY"), "#ec4899"],
+                        [`Month Tracked · ${monthData?.month_name ?? selectedDate.format("MMMM YYYY")}`, `${monthly}h / ${monthData?.total_working_hours ?? 270}h`, `${monthData?.tracked_capacity_percentage ?? 0}% capacity · ${monthData?.working_days ?? 0} workdays @ ${dailyTarget}h`, "#3b82f6"],
+                        ["Daily Capacity Used", `${Math.round(tracked / dailyTarget * 100)}%`, `${selectedDate.format("DD MMM YYYY")} · ${dailyTarget}h target`, "#10b981"],
+                        ["Over-Capacity", String(rows.filter((entry) => entry.tracked_hours > dailyTarget).length), `Tracked hours exceed ${dailyTarget}h/day`, "#f59e0b"],
                         ["Work Policy & Schedule", workdayLabel, `${dailyTarget}h per configured working day`, "#9333ea"],
                     ];
                     return cards.map(([label, value, detail, color]) => <div key={label} className="wta-metric-card" style={{ borderRadius: 14, padding: "14px 16px" }}>
@@ -436,61 +446,61 @@ export default function WeeklyTaskAllocationChart({
                     gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
                 }}
             >
-                {/* 1. Week Work Assigned */}
+                {/* 1. Week Tracked Work */}
                 <div className="wta-metric-card">
                     <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text-muted, #64748b)", display: "flex", alignItems: "center", gap: 5 }}>
-                        <ClockCircleOutlined /> Week Assigned Hours
+                        <ClockCircleOutlined /> Week Tracked Hours
                     </div>
                     {isAggregate && metricMode === "average" ? (
                         <>
                             <div style={{ fontSize: 18, fontWeight: 700, color: "var(--text-primary, #0f172a)", marginTop: 2 }}>
-                                {weekData?.average_week_assigned_hours ?? 0}{" "}
+                                {weekData?.average_week_tracked_hours ?? 0}{" "}
                                 <span style={{ fontSize: 12, fontWeight: 500, color: "#64748b" }}>/ 60 hrs (Avg/Person)</span>
                             </div>
                             <div style={{ fontSize: 10.5, color: "#64748b", marginTop: 2 }}>
-                                Team Total: {weekData?.total_week_assigned_hours ?? 0}h / {weekData?.total_team_week_hours ?? 180}h ({employeeCount} staff)
+                                Team Total: {weekData?.total_week_tracked_hours ?? 0}h / {weekData?.total_team_week_hours ?? 180}h ({employeeCount} staff)
                             </div>
                         </>
                     ) : (
                         <>
                             <div style={{ fontSize: 18, fontWeight: 700, color: "var(--text-primary, #0f172a)", marginTop: 2 }}>
-                                {weekData?.total_week_assigned_hours ?? 0}{" "}
+                                {weekData?.total_week_tracked_hours ?? 0}{" "}
                                 <span style={{ fontSize: 12, fontWeight: 500, color: "#64748b" }}>
                                     / {isAggregate ? `${weekData?.total_team_week_hours ?? 180} hrs (Team)` : "60 hrs"}
                                 </span>
                             </div>
                             <div style={{ fontSize: 10.5, color: "#64748b", marginTop: 2 }}>
-                                {weekData?.week_capacity_percentage ?? 0}% capacity utilized this week
+                                {weekData?.tracked_capacity_percentage ?? 0}% capacity used this week
                             </div>
                         </>
                     )}
                 </div>
 
-                {/* 2. Monthly Work Assigned */}
+                {/* 2. Monthly Tracked Work */}
                 <div className="wta-metric-card">
                     <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text-muted, #64748b)", display: "flex", alignItems: "center", gap: 5 }}>
-                        <CalendarOutlined /> Month Work Assigned ({monthData?.month_name || "Current Month"})
+                        <CalendarOutlined /> Month Tracked Hours ({monthData?.month_name || "Current Month"})
                     </div>
                     {isAggregate && metricMode === "average" ? (
                         <>
                             <div style={{ fontSize: 18, fontWeight: 700, color: "var(--text-primary, #0f172a)", marginTop: 2 }}>
-                                {monthData?.average_assigned_hours ?? 0}{" "}
+                                {monthData?.average_tracked_hours ?? 0}{" "}
                                 <span style={{ fontSize: 12, fontWeight: 500, color: "#64748b" }}>/ {monthData?.total_working_hours ?? 270} hrs (Avg/Person)</span>
                             </div>
                             <div style={{ fontSize: 10.5, color: "#64748b", marginTop: 2 }}>
-                                Team Total: {monthData?.assigned_hours ?? 0}h / {monthData?.total_team_working_hours ?? 810}h ({monthData?.capacity_percentage ?? 0}%)
+                                Team Total: {monthData?.tracked_hours ?? 0}h / {monthData?.total_team_working_hours ?? 810}h ({monthData?.tracked_capacity_percentage ?? 0}%)
                             </div>
                         </>
                     ) : (
                         <>
                             <div style={{ fontSize: 18, fontWeight: 700, color: "var(--text-primary, #0f172a)", marginTop: 2 }}>
-                                {monthData?.assigned_hours ?? 0}{" "}
+                                {monthData?.tracked_hours ?? 0}{" "}
                                 <span style={{ fontSize: 12, fontWeight: 500, color: "#64748b" }}>
                                     / {isAggregate ? `${monthData?.total_team_working_hours ?? 810} hrs (Team)` : `${monthData?.total_working_hours ?? 270} hrs`}
                                 </span>
                             </div>
                             <div style={{ fontSize: 10.5, color: "#64748b", marginTop: 2 }}>
-                                {monthData?.capacity_percentage ?? 0}% capacity ({monthData?.working_days ?? 0} working days @ ${dailyTarget}h/day)
+                                {monthData?.tracked_capacity_percentage ?? 0}% capacity ({monthData?.working_days ?? 0} working days @ ${dailyTarget}h/day)
                             </div>
                         </>
                     )}
@@ -512,12 +522,12 @@ export default function WeeklyTaskAllocationChart({
                 {/* 4. Overtime / Balance Status */}
                 <div className="wta-metric-card">
                     <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text-muted, #64748b)", display: "flex", alignItems: "center", gap: 5 }}>
-                        <WarningOutlined style={{ color: (monthData?.remaining_hours ?? 0) <= 0 ? "#ef4444" : "#3b82f6" }} /> Month Balance Hours
+                        <WarningOutlined style={{ color: (monthData?.remaining_tracked_hours ?? 0) <= 0 ? "#ef4444" : "#3b82f6" }} /> Month Balance Hours
                     </div>
-                    <div style={{ fontSize: 18, fontWeight: 700, color: (monthData?.remaining_hours ?? 0) > 0 ? "#2563eb" : "#ef4444", marginTop: 2 }}>
+                    <div style={{ fontSize: 18, fontWeight: 700, color: (monthData?.remaining_tracked_hours ?? 0) > 0 ? "#2563eb" : "#ef4444", marginTop: 2 }}>
                         {isAggregate && metricMode === "average"
-                            ? `${Math.round(Math.max(0, (monthData?.total_working_hours ?? 270) - (monthData?.average_assigned_hours ?? 0)) * 100) / 100} hrs`
-                            : `${monthData?.remaining_hours ?? 0} hrs`}
+                            ? `${Math.round(Math.max(0, (monthData?.total_working_hours ?? 270) - (monthData?.average_tracked_hours ?? 0)) * 100) / 100} hrs`
+                            : `${monthData?.remaining_tracked_hours ?? 0} hrs`}
                     </div>
                     <div style={{ fontSize: 10.5, color: "#64748b", marginTop: 2 }}>
                         Available capacity left in {monthData?.month_name || "this month"}
@@ -531,7 +541,7 @@ export default function WeeklyTaskAllocationChart({
                         {targetDaysMet} <span style={{ fontSize: 12, fontWeight: 500, color: "#64748b" }}>/ {targetWorkdays} workdays</span>
                     </div>
                     <div style={{ fontSize: 10.5, color: "#64748b", marginTop: 2 }}>
-                        At least {dailyTarget} assigned hours per working day
+                        At least {dailyTarget} tracked hours per working day
                     </div>
                 </div>
             </div>
@@ -541,10 +551,10 @@ export default function WeeklyTaskAllocationChart({
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, margin: "4px 0 8px" }}>
                     <div>
                         <strong style={{ color: "#0f172a", fontSize: 13 }}>{isDailyView ? selectedDate.format("DD MMM YYYY (dddd)") : (weekData?.week_label || "Selected week")}</strong>
-                        <div style={{ color: "#64748b", fontSize: 11 }}>{isDailyView ? `Daily assigned task hours per employee out of ${dailyTarget}h production capacity` : `Daily assigned hours vs ${dailyTarget}h capacity (${workdayLabel} working days)`}</div>
+                        <div style={{ color: "#64748b", fontSize: 11 }}>{isDailyView ? `Actual timer hours per employee out of ${dailyTarget}h production capacity` : `Daily tracked hours vs ${dailyTarget}h capacity (${workdayLabel} working days)`}</div>
                     </div>
                     <div style={{ display: "flex", gap: 14, color: "#64748b", fontSize: 11, flexWrap: "wrap" }}>
-                        <span><i style={{ display: "inline-block", width: 9, height: 9, borderRadius: 3, background: "#d14e9a", marginRight: 5 }} />Assigned hours</span>
+                        <span><i style={{ display: "inline-block", width: 9, height: 9, borderRadius: 3, background: "#d14e9a", marginRight: 5 }} />Tracked hours</span>
                         <span><i style={{ display: "inline-block", width: 9, height: 9, borderRadius: 3, background: "#ef4444", marginRight: 5 }} />Over capacity</span>
                         <span><i style={{ display: "inline-block", width: 9, height: 9, borderRadius: 3, background: "#a1a1aa", marginRight: 5 }} />Sunday off</span>
                         <span style={{ color: "#0284c7" }}>━ Daily target ({dailyTarget}h)</span>
@@ -561,9 +571,9 @@ export default function WeeklyTaskAllocationChart({
                                 if (!active || !d) return null;
                                 return <div style={{ background: "white", border: "1px solid #e2e8f0", borderRadius: 9, padding: 12, boxShadow: "0 8px 24px #0002", maxWidth: 340 }}>
                                     <strong>{d.employee_name} - {d.full_day_name}, {dayjs(d.date).format("DD MMM YYYY")}</strong>
-                                    <div style={{ color: "#2563eb", fontWeight: 700, margin: "6px 0" }}>{d.is_working_day === false ? "Weekly off" : `${d.assigned_hours} / ${dailyTarget} hrs`}</div>
+                                    <div style={{ color: "#2563eb", fontWeight: 700, margin: "6px 0" }}>{d.is_working_day === false ? "Weekly off" : `${d.tracked_hours} / ${dailyTarget} hrs`}</div>
                                     <div style={{ color: "#64748b", fontSize: 11, marginBottom: 5 }}>{d.task_count} task{d.task_count === 1 ? "" : "s"}</div>
-                                    {d.tasks?.length ? d.tasks.map((task) => <div key={task.id} style={{ fontSize: 11, padding: "3px 0", borderTop: "1px solid #f1f5f9" }}>{task.sub_task_id || task.task_id}: {task.task_name} <b style={{ float: "right" }}>{task.allotted_time}h</b></div>) : <span style={{ color: "#94a3b8", fontSize: 11 }}>No tasks scheduled</span>}
+                                    {d.tasks?.length ? d.tasks.map((task) => <div key={task.id} style={{ fontSize: 11, padding: "3px 0", borderTop: "1px solid #f1f5f9" }}>{task.sub_task_id || task.task_id}: {task.task_name} <b style={{ float: "right" }}>{task.tracked_hours}h</b></div>) : <span style={{ color: "#94a3b8", fontSize: 11 }}>No tracked work</span>}
                                 </div>;
                             }} />
                             <ReferenceLine x={dailyTarget} stroke="#0284c7" strokeDasharray="5 4" />

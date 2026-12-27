@@ -70,6 +70,11 @@ const ROUTE_CONFIGS: Record<string, HeaderConfig> = {
         subtitle: "Overview of metrics, activities, and daily progress",
         icon: <DashboardOutlined />,
     },
+    "/admin/kpi": {
+        title: "Recurring KPI Targets",
+        subtitle: "Set weekly employee targets and track approved recurring work",
+        icon: <TrophyOutlined />,
+    },
     "/admin/attendance": {
         title: "Attendance Administration",
         subtitle: "Monitor punches, monthly attendance sheets, and regularization",

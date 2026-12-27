@@ -26,6 +26,7 @@ import AdminRequests from "./components/requests/AdminRequests";
 import TaskRequestsWorkspace from "./components/requests/TaskRequestsWorkspace";
 import Performance_Report from "./components/common/Performance_Report";
 import WorkScheduleSettings from "./components/admin/WorkScheduleSettings";
+import RecurringKpiTargets from "./components/admin/RecurringKpiTargets";
 import Header from "./components/common/Header";
 
 
@@ -129,6 +130,7 @@ function App() {
 
               <Route path="/admin/reports" element={<Reports_Admin />} />
               <Route path="/admin/performance" element={<Performance_Report role="admin" />} />
+              <Route path="/admin/kpi" element={<RecurringKpiTargets />} />
               <Route path="/admin/settings/work-schedule" element={<WorkScheduleSettings />} />
               <Route path="/admin/audit_history" element={<Audit_History_Admin />} />
               <Route path="/admin/team_access" element={<Team_Access />} />

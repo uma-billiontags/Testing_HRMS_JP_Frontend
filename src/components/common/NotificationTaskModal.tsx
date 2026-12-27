@@ -36,6 +36,9 @@ function normalizeStatusBadge(status: string) {
         resubmitted: { label: "Resubmitted", bg: "#faf5ff", text: "#7e22ce", border: "#e9d5ff" },
         rework_needed: { label: "Rework Needed", bg: "#fef2f2", text: "#b91c1c", border: "#fecaca" },
         completed: { label: "Completed", bg: "#ecfdf5", text: "#047857", border: "#a7f3d0" },
+        missed: { label: "Missed", bg: "#fff1f2", text: "#be123c", border: "#fecdd3" },
+        expired: { label: "Expired", bg: "#fff7ed", text: "#c2410c", border: "#fed7aa" },
+        rejected: { label: "Rejected", bg: "#fef2f2", text: "#b91c1c", border: "#fecaca" },
         on_hold: { label: "On Hold", bg: "#fefce8", text: "#a16207", border: "#fde68a" },
         cancelled: { label: "Cancelled", bg: "#f8fafc", text: "#64748b", border: "#e2e8f0" },
     };

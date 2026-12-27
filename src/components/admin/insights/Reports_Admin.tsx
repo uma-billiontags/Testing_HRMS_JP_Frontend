@@ -68,7 +68,7 @@ interface ReportData {
 
 const STATUS_OPTIONS = [
     "not_started", "in_progress", "paused", "submitted",
-    "rework_needed", "resubmitted", "completed", "on_hold", "cancelled", "archived",
+    "rework_needed", "resubmitted", "completed", "missed", "expired", "rejected", "on_hold", "cancelled", "archived",
 ].map((v) => ({ value: v, label: v.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) }));
 
 const PRIORITY_OPTIONS = ["low", "medium", "high"].map((v) => ({
@@ -84,6 +84,9 @@ const STATUS_META: Record<string, { label: string; color: string; bg: string }> 
     rework_needed: { label: "Rework Needed", color: "var(--red)", bg: "var(--red-bg)" },
     resubmitted: { label: "Resubmitted", color: "var(--amber)", bg: "var(--amber-bg)" },
     completed: { label: "Completed", color: "var(--green)", bg: "var(--green-bg)" },
+    missed: { label: "Missed", color: "#be123c", bg: "#fff1f2" },
+    expired: { label: "Expired", color: "#c2410c", bg: "#fff7ed" },
+    rejected: { label: "Rejected", color: "#b91c1c", bg: "#fef2f2" },
     on_hold: { label: "On Hold", color: "var(--amber)", bg: "var(--amber-bg)" },
     cancelled: { label: "Cancelled", color: "var(--red)", bg: "var(--red-bg)" },
     archived: { label: "Archived", color: "var(--text-muted)", bg: "var(--bg-input)" },

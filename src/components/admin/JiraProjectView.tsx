@@ -85,6 +85,35 @@ function authHeaders(): HeadersInit {
     }
 }
 
+function RemarkPreview({ text, label }: { text?: string | null; label: string }) {
+    if (!text?.trim()) return <span style={{ color: "#94a3b8" }}>—</span>;
+    return (
+        <Tooltip
+            trigger={["hover", "click"]}
+            placement="topLeft"
+            title={<div style={{ maxWidth: 460, maxHeight: 320, overflowY: "auto", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{text}</div>}
+        >
+            <span
+                role="button"
+                tabIndex={0}
+                aria-label={`Show full ${label.toLowerCase()}`}
+                style={{
+                    display: "-webkit-box",
+                    WebkitBoxOrient: "vertical",
+                    WebkitLineClamp: 2,
+                    overflow: "hidden",
+                    whiteSpace: "normal",
+                    overflowWrap: "anywhere",
+                    cursor: "help",
+                    color: "#475569",
+                }}
+            >
+                {text}
+            </span>
+        </Tooltip>
+    );
+}
+
 const getAttachmentUrl = (url?: string) => {
     if (!url) return "#";
     if (url.startsWith("http://") || url.startsWith("https://")) return url;
@@ -320,6 +349,9 @@ const STATUS_CONFIGS: Record<string, StatusMeta> = {
     submitted: { label: "Submitted", key: "submitted", bg: "#f3e8ff", text: "#9333ea", border: "#e9d5ff" },
     rework_needed: { label: "Rework", key: "rework_needed", bg: "#fef2f2", text: "#dc2626", border: "#fecdd3" },
     completed: { label: "Done", key: "completed", bg: "#f0fdf4", text: "#16a34a", border: "#bbf7d0" },
+    missed: { label: "Missed", key: "missed", bg: "#fff1f2", text: "#be123c", border: "#fecdd3" },
+    expired: { label: "Expired", key: "expired", bg: "#fff7ed", text: "#c2410c", border: "#fed7aa" },
+    rejected: { label: "Rejected", key: "rejected", bg: "#fef2f2", text: "#b91c1c", border: "#fecaca" },
     on_hold: { label: "On Hold", key: "on_hold", bg: "#f1f5f9", text: "#64748b", border: "#cbd5e1" },
     cancelled: { label: "Cancelled", key: "cancelled", bg: "#fee2e2", text: "#991b1b", border: "#fca5a5" },
 };
@@ -439,6 +471,8 @@ export default function JiraProjectView({ project, department, mode, initialTab,
     const [attachmentCategory, setAttachmentCategory] = useState<"All" | "Images" | "Documents">("All");
 
     const [tasks, setTasks] = useState<JiraTask[]>([]);
+    const [selectedTaskIds, setSelectedTaskIds] = useState<number[]>([]);
+    const [bulkDeleting, setBulkDeleting] = useState(false);
     const taskFetchSequence = useRef(0);
     const hasLoadedTasks = useRef(false);
     const [activeTimerTaskId, setActiveTimerTaskId] = useState<number | null>(null);
@@ -515,6 +549,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
     const [filterReporter, setFilterReporter] = useState<string | null>(null);
     const [filterPriority, setFilterPriority] = useState<string | null>(null);
     const [filterStatus, setFilterStatus] = useState<string | null>(null);
+    const [filterStartDate, setFilterStartDate] = useState<string | null>(null);
     const previousFilterTab = useRef(activeTab);
     useEffect(() => {
         if (previousFilterTab.current === activeTab) return;
@@ -524,6 +559,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
         setFilterReporter(null);
         setFilterPriority(null);
         setFilterStatus(null);
+        setFilterStartDate(null);
     }, [activeTab, taskScope, isAdminUser]);
     const [dueSortDirection, setDueSortDirection] = useState<"asc" | "desc">("asc");
     const [adminSortBy, setAdminSortBy] = useState<"created" | "due" | "days">("created");
@@ -611,7 +647,13 @@ export default function JiraProjectView({ project, department, mode, initialTab,
     const [reworkReviewOpen, setReworkReviewOpen] = useState(false);
     const [reworkReviewForm] = Form.useForm();
     const [reworkReviewLoading, setReworkReviewLoading] = useState(false);
+    const [rejectReviewOpen, setRejectReviewOpen] = useState(false);
+    const [rejectReviewForm] = Form.useForm();
+    const [rejectReviewLoading, setRejectReviewLoading] = useState(false);
     const [reviewBusyTaskId, setReviewBusyTaskId] = useState<number | null>(null);
+    const [historyTarget, setHistoryTarget] = useState<JiraTask | null>(null);
+    const [historyRows, setHistoryRows] = useState<JiraTask[]>([]);
+    const [historyLoading, setHistoryLoading] = useState(false);
     const [previewAttachment, setPreviewAttachment] = useState<{
         url: string;
         name: string;
@@ -881,6 +923,27 @@ export default function JiraProjectView({ project, department, mode, initialTab,
         }
     };
 
+    const collapseRecurringRows = (rows: JiraTask[], bucket: string) => {
+        if (mode !== "recurring" || !["active", "review", "completed"].includes(bucket)) return rows;
+        const grouped = new Map<number, JiraTask[]>();
+        rows.forEach((row) => {
+            const key = row.recurring_source ?? row.id;
+            grouped.set(key, [...(grouped.get(key) || []), row]);
+        });
+        return Array.from(grouped.values()).flatMap((seriesRows) => {
+            const byDate = [...seriesRows].sort((a, b) => (b.due_date || "").localeCompare(a.due_date || ""));
+            if (bucket === "completed") {
+                const completedRows = byDate.filter((row) => ["completed", "rejected", "missed", "expired"].includes(row.task_status));
+                return completedRows.length ? [completedRows[0]] : [];
+            }
+            if (bucket === "review") {
+                const pendingRows = byDate.filter((row) => ["submitted", "resubmitted"].includes(row.task_status));
+                return pendingRows.length ? [pendingRows[0]] : [];
+            }
+            return byDate.length ? [byDate[0]] : [];
+        });
+    };
+
     // Fetch tasks for this project & mode
     const fetchTasks = async (silent = false) => {
         const requestSequence = ++taskFetchSequence.current;
@@ -927,15 +990,20 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                     if (isExternalTask && !isDepartmentRequestView && !isCreatorPendingRequest) return false;
                     if (initialTaskId && task.id === initialTaskId) return true;
                     const taskStatus = normalizeTaskStatus(task);
-                    if (bucket === "active") return !["submitted", "resubmitted", "completed", "cancelled"].includes(taskStatus);
-                    if (bucket === "submitted" || bucket === "review") return ["submitted", "resubmitted"].includes(taskStatus);
-                    if (bucket === "completed") return taskStatus === "completed";
+                    if (bucket === "active") return !["submitted", "resubmitted", "completed", "cancelled", "missed", "expired", "rejected"].includes(taskStatus)
+                        && (mode !== "recurring" || task.due_date === dayjs().format("YYYY-MM-DD"));
+                    if (bucket === "submitted") return ["submitted", "resubmitted"].includes(taskStatus);
+                    if (bucket === "review") return ["submitted", "resubmitted"].includes(taskStatus);
+                    if (bucket === "completed") return mode === "recurring"
+                        ? ["completed", "rejected", "missed", "expired"].includes(taskStatus)
+                        : taskStatus === "completed";
                     if (bucket === "backlog") return task.assigned_to == null && task.assigned_to_admin == null;
                     return true;
                 });
-                setTasks(data);
+                const visibleRows = collapseRecurringRows(data, bucket);
+                setTasks(visibleRows);
                 setSelectedTask((current) => current
-                    ? data.find((task: JiraTask) => task.id === current.id) || current
+                    ? visibleRows.find((task: JiraTask) => task.id === current.id) || current
                     : current);
             } else {
                 if (userRole === "employee" && taskScope !== "mine") {
@@ -966,15 +1034,17 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                             : bucket === "external"
                             ? isExternalTask
                             : !isRejectedDepartmentRequest && (isDepartmentRequestView || !isExternalTask || isCreatorPendingRequest) && (isNotificationTask || bucket === "all"
-                            || (bucket === "active" && !["submitted", "resubmitted", "completed", "cancelled"].includes(taskStatus))
-                            || ((bucket === "submitted" || bucket === "review") && ["submitted", "resubmitted"].includes(taskStatus))
-                            || (bucket === "completed" && taskStatus === "completed")
+                            || (bucket === "active" && !["submitted", "resubmitted", "completed", "cancelled", "missed", "expired", "rejected"].includes(taskStatus) && (mode !== "recurring" || t.due_date === dayjs().format("YYYY-MM-DD")))
+                            || (bucket === "submitted" && ["submitted", "resubmitted"].includes(taskStatus))
+                            || (bucket === "review" && (mode === "recurring" || ["submitted", "resubmitted"].includes(taskStatus)))
+                            || (bucket === "completed" && (mode === "recurring" ? ["completed", "rejected", "missed", "expired"].includes(taskStatus) : taskStatus === "completed"))
                             || (bucket === "backlog" && t.assigned_to == null && t.assigned_to_admin == null));
                         return matchDept && matchProj && matchMode && matchAssignee && matchBucket;
                     });
-                    setTasks(filtered);
+                    const visibleRows = collapseRecurringRows(filtered, bucket);
+                    setTasks(visibleRows);
                     setSelectedTask((current) => current
-                        ? filtered.find((task) => task.id === current.id) || current
+                        ? visibleRows.find((task) => task.id === current.id) || current
                         : current);
                 }
             }
@@ -1510,6 +1580,72 @@ export default function JiraProjectView({ project, department, mode, initialTab,
         setReworkReviewOpen(true);
     };
 
+    const openRejectRecurringReview = async (task: JiraTask) => {
+        if (!(await prepareTaskForReview(task))) return;
+        rejectReviewForm.resetFields();
+        setReviewTarget(task);
+        setRejectReviewOpen(true);
+    };
+
+    const handleRejectRecurringTask = async () => {
+        if (!reviewTarget) return;
+        let values: any;
+        try {
+            values = await rejectReviewForm.validateFields();
+        } catch {
+            return;
+        }
+        setRejectReviewLoading(true);
+        try {
+            const res = await fetch(`${BASE_URL}/api/tasks/${reviewTarget.id}/review/reject/`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json", ...authHeaders() },
+                body: JSON.stringify({ admin_remarks: values.admin_remarks }),
+            });
+            const responseData = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                message.error(responseData.detail || "Failed to reject this occurrence.");
+                return;
+            }
+            message.success("This date's occurrence was rejected and closed.");
+            setRejectReviewOpen(false);
+            setReviewTarget(null);
+            fetchTasks();
+            if (historyTarget) void openRecurringHistory(historyTarget);
+        } catch {
+            message.error("Network error while rejecting this occurrence.");
+        } finally {
+            setRejectReviewLoading(false);
+        }
+    };
+
+    const openRecurringHistory = async (task: JiraTask) => {
+        setHistoryTarget(task);
+        if (!historyTarget || historyTarget.recurring_source !== task.recurring_source) setHistoryRows([]);
+        setHistoryLoading(true);
+        try {
+            const isEmployeePersonalTasks = userRole === "employee" && taskScope === "mine";
+            const url = isEmployeePersonalTasks
+                ? `${BASE_URL}/api/tasks/my_tasks/?mode=recurring&bucket=all&history_source=${encodeURIComponent(String(task.recurring_source || ""))}`
+                : `${BASE_URL}/api/tasks/project_tasks/?project_name=${encodeURIComponent(project?.project_name || task.project_name || "")}`
+                    + `&department=${encodeURIComponent(department.name)}&mode=recurring&bucket=all&scope=${encodeURIComponent(taskScope)}`;
+            const res = await fetch(url, { headers: authHeaders() });
+            const data = await res.json().catch(() => []);
+            if (!res.ok) {
+                message.error(data.detail || "Could not load recurring history.");
+                return;
+            }
+            const rows = (Array.isArray(data) ? data : []).filter((row: JiraTask) =>
+                row.recurring_source === task.recurring_source
+            ).sort((left: JiraTask, right: JiraTask) => (right.due_date || "").localeCompare(left.due_date || ""));
+            setHistoryRows(rows);
+        } catch {
+            message.error("Network error while loading recurring history.");
+        } finally {
+            setHistoryLoading(false);
+        }
+    };
+
     const handleApproveReviewedTask = async () => {
         if (!reviewTarget) return;
         let values: any;
@@ -1540,6 +1676,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
             setApproveReviewOpen(false);
             setReviewTarget(null);
             fetchTasks();
+            if (historyTarget) void openRecurringHistory(historyTarget);
         } catch {
             message.error("Network error while approving task.");
         } finally {
@@ -1811,7 +1948,9 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                 let errDetail = "";
                 try {
                     const errJson = JSON.parse(errText);
-                    errDetail = errJson.detail || errJson.message || "";
+                    errDetail = errJson.detail || errJson.message || Object.values(errJson)
+                        .flatMap((value: any) => Array.isArray(value) ? value : [value])
+                        .find((value: any) => typeof value === "string") || "";
                 } catch {
                     errDetail = errText;
                 }
@@ -1996,6 +2135,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
     const filteredTasks = useMemo(() => {
         return tasks.filter((task) => {
             if (activeTab === "backlog" && (task.assigned_to != null || task.assigned_to_admin != null)) return false;
+            if (filterStartDate && task.start_date !== filterStartDate) return false;
             if (searchQuery.trim()) {
                 const q = searchQuery.toLowerCase();
                 const searchable = [task.task_name, task.task_details, task.task_id, task.sub_task_id,
@@ -2050,7 +2190,85 @@ export default function JiraProjectView({ project, department, mode, initialTab,
             const dueB = dayjs(`${b.due_date} ${sortByDays ? "00:00:00" : b.due_time || "23:59:59"}`).valueOf();
             return (dueA - dueB) * (dueSortDirection === "asc" ? 1 : -1) || a.id - b.id;
         });
-    }, [tasks, searchQuery, filterAssignee, filterReporter, filterPriority, filterStatus, dueSortDirection, adminSortBy, groupBy, isAdminUser, activeTab, taskScope, myId, user?.name, currentReporterKey, isMineReporterSelection, interTeamView]);
+    }, [tasks, searchQuery, filterAssignee, filterReporter, filterPriority, filterStatus, filterStartDate, dueSortDirection, adminSortBy, groupBy, isAdminUser, activeTab, taskScope, myId, user?.name, currentReporterKey, isMineReporterSelection, interTeamView]);
+
+    useEffect(() => {
+        setSelectedTaskIds([]);
+    }, [activeTab, taskScope, mode, project?.project_name]);
+
+    const visibleUniqueTaskIds = useMemo(
+        () => Array.from(new Set(filteredTasks.map((task) => task.id))),
+        [filteredTasks],
+    );
+
+    const selectedTaskIdSet = useMemo(() => new Set(selectedTaskIds), [selectedTaskIds]);
+
+    const selectedTasks = useMemo(() => {
+        const seen = new Set<number>();
+        return filteredTasks.filter((task) => {
+            if (!selectedTaskIdSet.has(task.id) || seen.has(task.id)) return false;
+            seen.add(task.id);
+            return true;
+        });
+    }, [filteredTasks, selectedTaskIdSet]);
+
+    const canBulkDelete = selectedTasks.length > 0 && selectedTasks.every((task) => canDeleteTask(task));
+    const allVisibleSelected = visibleUniqueTaskIds.length > 0 && visibleUniqueTaskIds.every((id) => selectedTaskIdSet.has(id));
+    const someVisibleSelected = visibleUniqueTaskIds.some((id) => selectedTaskIdSet.has(id)) && !allVisibleSelected;
+
+    const toggleTaskSelection = (taskId: number, checked: boolean) => {
+        setSelectedTaskIds((current) =>
+            checked ? (current.includes(taskId) ? current : [...current, taskId]) : current.filter((id) => id !== taskId),
+        );
+    };
+
+    const toggleAllVisibleTasks = (checked: boolean) => {
+        setSelectedTaskIds(checked ? visibleUniqueTaskIds : []);
+    };
+
+    const bulkDeleteTasks = () => {
+        if (!canBulkDelete || selectedTasks.length === 0) return;
+        const hasRecurring = selectedTasks.some((task) => !!task.recurring_source);
+        Modal.confirm({
+            title: `Delete ${selectedTasks.length} selected task${selectedTasks.length === 1 ? "" : "s"}?`,
+            content: hasRecurring
+                ? "Selected tasks (including any recurring schedules and all of their occurrences) will be permanently deleted, including task history."
+                : "All selected tasks will be permanently deleted, including their task history.",
+            okText: `Delete (${selectedTasks.length})`,
+            okButtonProps: { danger: true },
+            cancelText: "Cancel",
+            onOk: async () => {
+                setBulkDeleting(true);
+                try {
+                    const response = await fetch(`${BASE_URL}/api/tasks/bulk-delete/`, {
+                        method: "POST",
+                        headers: {
+                            ...authHeaders(),
+                            "Content-Type": "application/json",
+                        },
+                        body: JSON.stringify({ task_ids: selectedTasks.map((task) => task.id) }),
+                    });
+                    if (!response.ok) {
+                        const error = await response.json().catch(() => ({}));
+                        message.error(error.detail || "Could not delete selected tasks.");
+                        return;
+                    }
+                    const payload = await response.json().catch(() => ({}));
+                    const deletedIds = new Set<number>(Array.isArray(payload.deleted_task_ids) ? payload.deleted_task_ids : selectedTasks.map((t) => t.id));
+                    const deletedRecurringIds = new Set<number>(Array.isArray(payload.deleted_recurring_source_ids) ? payload.deleted_recurring_source_ids : []);
+                    setTasks((current) => current.filter((item) =>
+                        !deletedIds.has(item.id) && !(item.recurring_source && deletedRecurringIds.has(item.recurring_source)),
+                    ));
+                    setSelectedTaskIds([]);
+                    message.success(`Deleted ${selectedTasks.length} task${selectedTasks.length === 1 ? "" : "s"}.`);
+                } catch {
+                    message.error("Could not delete selected tasks. Check your connection and try again.");
+                } finally {
+                    setBulkDeleting(false);
+                }
+            },
+        });
+    };
 
     const projectMembers = useMemo(() => {
         const set = new Set<string>();
@@ -2756,6 +2974,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                                         setFilterStatus(null);
                                         setFilterAssignee(null);
                                         setFilterReporter(null);
+                                        setFilterStartDate(null);
                                     }}
                                 >
                                     Reset filters
@@ -2770,9 +2989,9 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                                 gap: 6,
                                 padding: "6px 12px",
                                 borderRadius: 6,
-                                background: filterPriority || filterStatus || (showReporterFilter && filterReporter) ? "#e0f2fe" : "#ffffff",
-                                border: `1px solid ${filterPriority || filterStatus || (showReporterFilter && filterReporter) ? "#0284c7" : "#dfe1e6"}`,
-                                color: filterPriority || filterStatus || (showReporterFilter && filterReporter) ? "#0284c7" : "#44546f",
+                                background: filterPriority || filterStatus || filterStartDate || (showReporterFilter && filterReporter) ? "#e0f2fe" : "#ffffff",
+                                border: `1px solid ${filterPriority || filterStatus || filterStartDate || (showReporterFilter && filterReporter) ? "#0284c7" : "#dfe1e6"}`,
+                                color: filterPriority || filterStatus || filterStartDate || (showReporterFilter && filterReporter) ? "#0284c7" : "#44546f",
                                 fontSize: 13,
                                 fontWeight: 500,
                                 cursor: "pointer",
@@ -2811,9 +3030,48 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                             <BarsOutlined style={{ fontSize: 12 }} /> Group{groupBy !== "none" ? `: ${groupBy}` : ""}
                         </button>
                     </Dropdown>
+                    <DatePicker
+                        value={filterStartDate ? dayjs(filterStartDate) : null}
+                        onChange={(date) => setFilterStartDate(date ? date.format("YYYY-MM-DD") : null)}
+                        allowClear
+                        format="DD-MM-YYYY"
+                        placeholder="Start date"
+                        style={{ width: 220, height: 34, borderRadius: 6, marginLeft: 4 }}
+                    />
                 </div>
 
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    {selectedTasks.length > 0 && (
+                        <div style={{ display: "inline-flex", alignItems: "center", gap: 8, background: "#fff1f2", border: "1px solid #fecdd3", borderRadius: 6, padding: "2px 8px" }}>
+                            <span style={{ fontSize: 12.5, fontWeight: 600, color: "#9f1239" }}>
+                                {selectedTasks.length} selected
+                            </span>
+                            <Tooltip title={canBulkDelete ? "Delete all selected tasks" : "You can only delete tasks you created. Uncheck tasks created by others."}>
+                                <span>
+                                    <Button
+                                        danger
+                                        type="primary"
+                                        size="small"
+                                        icon={<DeleteOutlined />}
+                                        disabled={!canBulkDelete}
+                                        loading={bulkDeleting}
+                                        onClick={bulkDeleteTasks}
+                                        style={{ borderRadius: 5, fontWeight: 600 }}
+                                    >
+                                        Delete ({selectedTasks.length})
+                                    </Button>
+                                </span>
+                            </Tooltip>
+                            <Button
+                                type="text"
+                                size="small"
+                                onClick={() => setSelectedTaskIds([])}
+                                style={{ color: "#64748b", fontSize: 12 }}
+                            >
+                                Clear
+                            </Button>
+                        </div>
+                    )}
                     {activeTab === "list" && (interTeamView || !isDepartmentRequestView) && !(userRole === "employee" && interTeamView && !isTeamLead) && (
                     <Button
                         type="primary"
@@ -2873,6 +3131,15 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                                     fontWeight: 700,
                                 }}
                             >
+                                <th style={{ padding: "7px 8px", width: 36, textAlign: "center" }}>
+                                    <Checkbox
+                                        aria-label="Select all visible tasks"
+                                        checked={allVisibleSelected}
+                                        indeterminate={someVisibleSelected}
+                                        disabled={visibleUniqueTaskIds.length === 0}
+                                        onChange={(e) => toggleAllVisibleTasks(e.target.checked)}
+                                    />
+                                </th>
                                 <th style={{ padding: "7px 4px", width: 70 }}>Task ID</th>
                                 <th style={{ padding: "7px 4px", width: 65, whiteSpace: "nowrap" }}>Sub Task<br />ID</th>
                                 <th style={{ padding: "7px 4px", width: 250, minWidth: 250, maxWidth: 250 }}>
@@ -2935,8 +3202,9 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                                     <th style={{ padding: "7px 4px", width: 68 }}>Rework Count</th>
                                     <th style={{ padding: "7px 4px", width: 78, minWidth: 78 }}>Approved By</th>
                                     <th style={{ padding: "7px 4px", width: 62, minWidth: 62 }}>Created By</th>
-                                    <th style={{ padding: "7px 4px", width: 88, minWidth: 88 }}>Completed On</th>
+                                    <th style={{ padding: "7px 4px", width: 88, minWidth: 88 }}>{mode === "recurring" ? "Finished On" : "Completed On"}</th>
                                 </>}
+                                {mode === "recurring" && <th style={{ padding: "7px 5px", width: 76 }}>History</th>}
                                 <th style={{ padding: "7px 5px", width: isDepartmentRequestView ? 130 : 100 }}>{isDepartmentRequestView ? "Request Decision" : "Timer Actions"}</th>
                                 <th style={{ width: 32, padding: "7px 4px", textAlign: "center" }}>
                                     <SettingOutlined style={{ color: "#8590a2" }} />
@@ -2947,7 +3215,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                             {filteredTasks.length === 0 ? (
                                 <tr>
                                     <td
-                                        colSpan={14 + (activeTab === "review" || activeTab === "submitted" ? 4 : activeTab === "completed" ? 9 : 0)}
+                                        colSpan={15 + (activeTab === "review" || activeTab === "submitted" ? 4 : activeTab === "completed" ? 9 : 0) + (mode === "recurring" ? 1 : 0)}
                                         style={{
                                             textAlign: "center",
                                             padding: "48px 20px",
@@ -2993,11 +3261,25 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                                     return (
                                         <Fragment key={task.assignment_id ? `assignment-${task.assignment_id}` : `task-${task.id}`}>
                                         {showGroupHeader && <tr>
-                                            <td colSpan={14 + (activeTab === "review" || activeTab === "submitted" ? 4 : activeTab === "completed" ? 9 : 0)} style={{ padding: "8px 14px", background: "#f7f8f9", color: "#44546f", fontSize: 12, fontWeight: 700, borderTop: "1px solid #dfe1e6" }}>
+                                            <td colSpan={15 + (activeTab === "review" || activeTab === "submitted" ? 4 : activeTab === "completed" ? 9 : 0) + (mode === "recurring" ? 1 : 0)} style={{ padding: "8px 14px", background: "#f7f8f9", color: "#44546f", fontSize: 12, fontWeight: 700, borderTop: "1px solid #dfe1e6" }}>
                                                 {groupTitle}: {groupLabel} <span style={{ marginLeft: 6, color: "#8590a2", fontWeight: 500 }}>({groupCount})</span>
                                             </td>
                                         </tr>}
                                         <tr className="jira-table-row">
+                                            {/* CHECKBOX COLUMN */}
+                                            {(!mergeAssignmentCells || firstAssignmentRow) && (
+                                                <td
+                                                    rowSpan={mergeAssignmentCells ? assignmentRowSpan : 1}
+                                                    className="jira-table-cell"
+                                                    style={{ textAlign: "center", width: 36, verticalAlign: "middle" }}
+                                                >
+                                                    <Checkbox
+                                                        aria-label={`Select task ${task.task_id}`}
+                                                        checked={selectedTaskIdSet.has(task.id)}
+                                                        onChange={(e) => toggleTaskSelection(task.id, e.target.checked)}
+                                                    />
+                                                </td>
+                                            )}
                                             {/* TASK ID COLUMN */}
                                             {showTaskIdCell && <td rowSpan={taskIdCellRowSpan} className="jira-table-cell" style={{ whiteSpace: "nowrap", verticalAlign: "middle" }}>
                                                 <span
@@ -3410,9 +3692,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                                                         </a>
                                                     ) : <span style={{ color: "#94a3b8", fontSize: 12 }}>—</span>}
                                                 </td>
-                                                <td className="jira-table-cell" style={{ width: 88, maxWidth: 88, whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 12, color: "#475569" }}>
-                                                    {task.employee_remarks || <span style={{ color: "#94a3b8" }}>—</span>}
-                                                </td>
+                                                <td className="jira-table-cell" style={{ width: 88, maxWidth: 88, fontSize: 12 }}><RemarkPreview text={task.employee_remarks} label="Employee Remarks" /></td>
                                                 <td className="jira-table-cell">
                                                     <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 5 }}>
                                                         {submissionAttachments.map((attachment) => (
@@ -3464,9 +3744,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                                                         {submissionAttachments.length === 0 && <span style={{ color: "#94a3b8", fontSize: 12 }}>No attachments</span>}
                                                     </div>
                                                 </td>
-                                                <td className="jira-table-cell" style={{ width: 88, maxWidth: 88, whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 12, color: "#475569" }}>
-                                                    {task.employee_remarks || <span style={{ color: "#94a3b8" }}>—</span>}
-                                                </td>
+                                                <td className="jira-table-cell" style={{ width: 88, maxWidth: 88, fontSize: 12 }}><RemarkPreview text={task.employee_remarks} label="Employee Remarks" /></td>
                                             </>}
 
                                             {activeTab === "completed" && <>
@@ -3491,18 +3769,29 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                                                         {submissionAttachments.length === 0 && <span style={{ color: "#94a3b8", fontSize: 12 }}>—</span>}
                                                     </div>
                                                 </td>
-                                                <td className="jira-table-cell" style={{ width: 86, maxWidth: 86, whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 12, color: "#475569" }}>{task.employee_remarks || <span style={{ color: "#94a3b8" }}>—</span>}</td>
-                                                <td className="jira-table-cell" style={{ width: 86, maxWidth: 86, whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 12, color: "#475569" }}>{task.admin_remarks || <span style={{ color: "#94a3b8" }}>—</span>}</td>
+                                                <td className="jira-table-cell" style={{ width: 86, maxWidth: 86, fontSize: 12 }}><RemarkPreview text={task.employee_remarks} label="Employee Remarks" /></td>
+                                                <td className="jira-table-cell" style={{ width: 86, maxWidth: 86, fontSize: 12 }}><RemarkPreview text={task.admin_remarks} label="Admin Remarks" /></td>
                                                 <td className="jira-table-cell" style={{ textAlign: "center" }}>{task.rework_count ?? 0}</td>
                                                 <td className="jira-table-cell" title={task.approved_by_name || ""} style={{ width: 78, maxWidth: 78, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 12, color: "#475569" }}>{task.approved_by_name || "—"}</td>
                                                 <td className="jira-table-cell" title={task.created_by_name || ""} style={{ width: 62, maxWidth: 62, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 12, color: "#475569" }}>{task.created_by_name || "\u2014"}</td>
-                                                <td className="jira-table-cell" style={{ width: 88, maxWidth: 88, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 12, color: "#475569" }}>{task.reviewed_date ? dayjs(task.reviewed_date).format("DD MMM YYYY, HH:mm") : "—"}</td>
+                                                <td className="jira-table-cell" style={{ width: 88, maxWidth: 88, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 12, color: "#475569" }}>{task.reviewed_date ? dayjs(task.reviewed_date).format("DD MMM YYYY, HH:mm") : mode === "recurring" && task.due_date ? dayjs(task.due_date).format("DD MMM YYYY") : "—"}</td>
                                             </>}
+
+                                            {mode === "recurring" && <td className="jira-table-cell" style={{ textAlign: "center" }}>
+                                                <Button
+                                                    type="link"
+                                                    size="small"
+                                                    icon={<EyeOutlined />}
+                                                    onClick={() => openRecurringHistory(task)}
+                                                    aria-label={`View history for ${task.task_id}`}
+                                                    style={{ paddingInline: 4 }}
+                                                >View</Button>
+                                            </td>}
 
                                             {/* TIMER ACTIONS COLUMN (Start, Pause, Resume, Submit) */}
                                             <td className="jira-table-cell">
                                                 <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                                                    {isDepartmentRequestView ? (
+                                                    {mode === "recurring" && activeTab === "review" ? <span style={{ color: "#94a3b8" }}>—</span> : isDepartmentRequestView ? (
                                                         departmentRequestStatus === "pending" ? <>
                                                             <Button
                                                                 size="small"
@@ -3534,7 +3823,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                                                         </> : <Tag color="red" style={{ margin: 0 }}>Rejected</Tag>
                                                     ) : task.department_request_status === "pending" ? (
                                                         <Tag color="gold" style={{ margin: 0 }}>Awaiting approval</Tag>
-                                                    ) : (isAdminUser && activeTab === "review") || ((taskScope === "team" || taskScope === "department_mine") && activeTab === "review" && ["submitted", "resubmitted"].includes(task.task_status)) ? (
+                                                    ) : mode !== "recurring" && ((isAdminUser && activeTab === "review" && ["submitted", "resubmitted"].includes(task.task_status)) || ((taskScope === "team" || taskScope === "department_mine") && activeTab === "review" && ["submitted", "resubmitted"].includes(task.task_status))) ? (
                                                         <>
                                                             <Button
                                                                 size="small"
@@ -3549,10 +3838,10 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                                                                 size="small"
                                                                 danger
                                                                 loading={reviewBusyTaskId === task.id}
-                                                                onClick={() => openReworkReview(task)}
+                                                                onClick={() => task.is_recurring ? openRejectRecurringReview(task) : openReworkReview(task)}
                                                                 style={{ borderRadius: 6, fontSize: 11, fontWeight: 600 }}
                                                             >
-                                                                Rework
+                                                                {task.is_recurring ? "Reject" : "Rework"}
                                                             </Button>
                                                         </>
                                                     ) : isTaskMine(task) ? (
@@ -3856,7 +4145,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                                     {/* Time taken */}
                                     <td style={{ padding: "10px 12px", color: "#94a3b8", fontSize: 12 }}>0.0h</td>
                                     {/* Actions */}
-                                    <td colSpan={2} style={{ padding: "10px 12px" }}>
+                                    <td colSpan={mode === "recurring" ? 3 : 2} style={{ padding: "10px 12px" }}>
                                         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                                             <Button
                                                 type="primary"
@@ -6103,10 +6392,26 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                             </Form.Item>
                             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: 8 }}>
                                 <Form.Item name="recurring_start_date" label="START DATE" rules={[{ required: true, message: "Required" }]}>
-                                    <DatePicker disabledDate={(date) => date.isBefore(dayjs(), "day")} format="DD MMM YYYY" style={{ width: "100%" }} />
+                                    <DatePicker
+                                        onChange={(date) => {
+                                            const endDate = createTaskForm.getFieldValue("recurring_end_date");
+                                            if (date && endDate && endDate.isBefore(date, "day")) {
+                                                createTaskForm.setFieldValue("recurring_end_date", null);
+                                            }
+                                        }}
+                                        format="DD MMM YYYY"
+                                        style={{ width: "100%" }}
+                                    />
                                 </Form.Item>
                                 <Form.Item name="recurring_end_date" label="END DATE (OPTIONAL)" help="Leave blank to repeat until stopped manually">
-                                    <DatePicker format="DD MMM YYYY" style={{ width: "100%" }} />
+                                    <DatePicker
+                                        disabledDate={(date) => {
+                                            const startDate = createTaskForm.getFieldValue("recurring_start_date");
+                                            return Boolean(startDate && date.isBefore(startDate, "day"));
+                                        }}
+                                        format="DD MMM YYYY"
+                                        style={{ width: "100%" }}
+                                    />
                                 </Form.Item>
                             </div>
                         </>
@@ -6184,6 +6489,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                 title="Approve Task"
                 okText="Approve & Complete"
                 width={520}
+                zIndex={1100}
                 centered
                 destroyOnClose
             >
@@ -6231,6 +6537,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                 okText="Send Back for Rework"
                 okButtonProps={{ danger: true }}
                 width={520}
+                zIndex={1100}
                 centered
                 destroyOnClose
             >
@@ -6247,6 +6554,118 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                         </Form>
                     </>
                 )}
+            </Modal>
+
+            <Modal
+                open={rejectReviewOpen}
+                onCancel={() => setRejectReviewOpen(false)}
+                onOk={handleRejectRecurringTask}
+                confirmLoading={rejectReviewLoading}
+                title="Reject This Recurring Occurrence"
+                okText="Reject Occurrence"
+                okButtonProps={{ danger: true }}
+                width={520}
+                centered
+                destroyOnClose
+            >
+                {reviewTarget && (
+                    <>
+                        <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", marginBottom: 16, background: "#f1f5f9", borderRadius: 8 }}>
+                            <Tag color="blue" style={{ margin: 0 }}>{reviewTarget.sub_task_id || reviewTarget.task_id}</Tag>
+                            <span style={{ fontWeight: 600, color: "#172b4d" }}>{reviewTarget.task_name}</span>
+                            <span style={{ marginLeft: "auto", color: "#64748b", fontSize: 12 }}>{reviewTarget.due_date ? dayjs(reviewTarget.due_date).format("DD MMM YYYY") : ""}</span>
+                        </div>
+                        <Form form={rejectReviewForm} layout="vertical">
+                            <Form.Item name="admin_remarks" label="Reason for rejection" rules={[{ required: true, message: "Enter a reason for rejecting this occurrence." }]}>
+                                <Input.TextArea rows={4} placeholder="Explain why this date's submission was rejected" />
+                            </Form.Item>
+                        </Form>
+                        <div style={{ color: "#64748b", fontSize: 12 }}>This occurrence will be closed. It will not be sent back for rework.</div>
+                    </>
+                )}
+            </Modal>
+
+            <Modal
+                open={!!historyTarget}
+                title={historyTarget ? `Recurring History · ${historyTarget.task_id}` : "Recurring History"}
+                onCancel={() => setHistoryTarget(null)}
+                footer={<Button onClick={() => setHistoryTarget(null)}>Close</Button>}
+                width="92vw"
+                zIndex={1000}
+                centered
+                destroyOnClose
+            >
+                {historyTarget && <div style={{ marginBottom: 14, color: "#475569" }}>
+                    <strong>{historyTarget.task_name}</strong>
+                    <span style={{ marginLeft: 10 }}>Sub Task ID: <Tag style={{ marginInlineStart: 4 }}>{historyTarget.sub_task_id || "—"}</Tag></span>
+                </div>}
+                <Spin spinning={historyLoading}>
+                    {!historyLoading && historyRows.length === 0 ? (
+                        <div style={{ padding: 32, textAlign: "center", color: "#94a3b8" }}>No occurrence history found.</div>
+                    ) : <div className="jira-task-table-scroll" style={{ border: "1px solid #dfe1e6", borderRadius: 8, background: "#fff", overflow: "auto", maxHeight: "58vh", boxShadow: "0 1px 3px rgba(9, 30, 66, 0.08)" }}>
+                        <table style={{ minWidth: 1840, width: "100%", borderCollapse: "collapse", textAlign: "left", color: "#172b4d", fontFamily: "inherit", fontSize: 13.5 }}>
+                            <thead><tr style={{ position: "sticky", top: 0, zIndex: 2, background: "#f7f8f9", borderBottom: "1px solid #dfe1e6", color: "#626f86", fontSize: 12, fontWeight: 700 }}>
+                                <th style={{ padding: "7px 4px", width: 92 }}>Scheduled Date</th>
+                                <th style={{ padding: "7px 4px", width: 70 }}>Task ID</th>
+                                <th style={{ padding: "7px 4px", width: 65 }}>Sub Task<br />ID</th>
+                                <th style={{ padding: "7px 4px", width: 250 }}>Task</th>
+                                <th style={{ padding: "7px 4px", width: 92 }}>Assignee</th>
+                                <th style={{ padding: "7px 4px", width: 70 }}>Status</th>
+                                <th style={{ padding: "7px 4px", width: 76 }}>Priority</th>
+                                <th style={{ padding: "7px 4px", width: 92 }}>Reporter</th>
+                                {activeTab !== "completed" && <th style={{ padding: "7px 4px", width: 62 }}>Created By</th>}
+                                <th style={{ padding: "7px 4px", width: 122 }}>Due Date &amp;<br />Deadline</th>
+                                <th style={{ padding: "7px 3px", width: 66 }}>Days To Go</th>
+                                <th style={{ padding: "7px 4px", width: 60 }}>Allotted<br />Time</th>
+                                <th style={{ padding: "7px 4px", width: 58 }}>Time<br />Taken</th>
+                                {activeTab === "review" && <>
+                                    <th style={{ padding: "7px 4px", width: 100 }}>Submitted On</th><th style={{ padding: "7px 4px", width: 72 }}>Task Sheet<br />Link</th><th style={{ padding: "7px 4px", width: 100 }}>Employee<br />Remarks</th><th style={{ padding: "7px 4px", width: 82 }}>Submitted<br />Proofs</th>
+                                </>}
+                                {activeTab === "completed" && <>
+                                    <th style={{ padding: "7px 4px", width: 68 }}>Quality</th><th style={{ padding: "7px 4px", width: 58 }}>Rating</th><th style={{ padding: "7px 4px", width: 72 }}>Task Sheet<br />Link</th><th style={{ padding: "7px 4px", width: 66 }}>Attachments</th><th style={{ padding: "7px 4px", width: 86 }}>Employee<br />Remarks</th><th style={{ padding: "7px 4px", width: 86 }}>Admin<br />Remarks</th><th style={{ padding: "7px 4px", width: 68 }}>Rework<br />Count</th><th style={{ padding: "7px 4px", width: 78 }}>Approved By</th><th style={{ padding: "7px 4px", width: 62 }}>Created By</th><th style={{ padding: "7px 4px", width: 100 }}>Finished On</th>
+                                </>}
+                                <th style={{ padding: "7px 5px", width: 100 }}>Timer Actions</th>
+                                <th style={{ padding: "7px 4px", width: 32, textAlign: "center" }}><SettingOutlined style={{ color: "#8590a2" }} /></th>
+                            </tr></thead>
+                            <tbody>{historyRows.map((row, index) => {
+                                const status = ["submitted", "resubmitted"].includes(row.task_status) ? "Awaiting review" : row.task_status === "completed" ? "Approved" : row.task_status === "rejected" ? "Rejected" : normalizeStatus(row.task_status).label;
+                                const proofs = (row.attachments || []).filter((file) => !file.is_creation_attachment);
+                                const days = row.due_date ? dayjs(row.due_date).startOf("day").diff(dayjs().startOf("day"), "day") : null;
+                                return <tr key={row.id} className="jira-table-row" style={{ background: index % 2 === 1 ? "#f8fafc" : "#ffffff" }}>
+                                    <td className="jira-table-cell" style={{ whiteSpace: "nowrap" }}>{row.due_date ? dayjs(row.due_date).format("DD MMM YYYY") : String.fromCharCode(8212)}</td>
+                                    <td className="jira-table-cell" style={{ whiteSpace: "nowrap" }}><Tag style={{ margin: 0 }}>{row.task_id}</Tag></td>
+                                    <td className="jira-table-cell" style={{ whiteSpace: "nowrap" }}>{row.sub_task_id || String.fromCharCode(8212)}</td>
+                                    <td className="jira-table-cell" title={row.task_details || row.task_name} style={{ width: 250, maxWidth: 250, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{row.task_name}</td>
+                                    <td className="jira-table-cell">{row.assigned_to_name || String.fromCharCode(8212)}</td>
+                                    <td className="jira-table-cell"><Tag color={row.task_status === "completed" ? "green" : ["rejected", "missed"].includes(row.task_status) ? "red" : ["submitted", "resubmitted"].includes(row.task_status) ? "blue" : undefined}>{status}</Tag></td>
+                                    <td className="jira-table-cell">{row.priority ? "= " + row.priority[0].toUpperCase() + row.priority.slice(1) : String.fromCharCode(8212)}</td>
+                                    <td className="jira-table-cell">{row.assigned_by_name || String.fromCharCode(8212)}</td>
+                                    {activeTab !== "completed" && <td className="jira-table-cell">{row.created_by_name || String.fromCharCode(8212)}</td>}
+                                    <td className="jira-table-cell" style={{ whiteSpace: "nowrap" }}>{row.due_date ? dayjs(row.due_date).format("DD MMM YYYY") : String.fromCharCode(8212)}{row.due_time ? " " + String.fromCharCode(183) + " " + dayjs("1970-01-01T" + row.due_time).format("hh:mm A") : ""}</td>
+                                    <td className="jira-table-cell" style={{ whiteSpace: "nowrap" }}>{days === null || ["completed", "rejected", "missed", "expired"].includes(row.task_status) ? String.fromCharCode(8212) : days < 0 ? "Overdue " + Math.abs(days) + "d" : days === 0 ? "Due today" : days + "d to go"}</td>
+                                    <td className="jira-table-cell">{formatDuration(row.allotted_time)}</td>
+                                    <td className="jira-table-cell">{formatDuration(row.total_time_taken)}</td>
+                                    {activeTab === "review" && <>
+                                        <td className="jira-table-cell" style={{ whiteSpace: "nowrap" }}>{row.submitted_date ? dayjs(row.submitted_date).format("DD MMM YYYY, HH:mm") : String.fromCharCode(8212)}</td>
+                                        <td className="jira-table-cell">{row.task_sheet_link ? <a href={row.task_sheet_link} target="_blank" rel="noreferrer">Open</a> : String.fromCharCode(8212)}</td>
+                                        <td className="jira-table-cell" style={{ maxWidth: 100 }}><RemarkPreview text={row.employee_remarks} label="Employee Remarks" /></td>
+                                        <td className="jira-table-cell">{proofs.length ? proofs.map((file) => <Button key={file.id} type="link" size="small" icon={<EyeOutlined />} title={file.name || "View proof"} onClick={() => previewAttachmentFile(file.id, row.id)} />) : String.fromCharCode(8212)}</td>
+                                    </>}
+                                    {activeTab === "completed" && <>
+                                        <td className="jira-table-cell"><Tag color="green">{REVIEW_QUALITY_OPTIONS.find((option) => option.value === row.quality_of_task)?.label || row.quality_of_task || String.fromCharCode(8212)}</Tag></td>
+                                        <td className="jira-table-cell">{row.rating ? <span style={{ color: "#f5c400", letterSpacing: 1 }}>{String.fromCharCode(9733).repeat(Math.min(5, row.rating))}</span> : String.fromCharCode(8212)}</td>
+                                        <td className="jira-table-cell">{row.task_sheet_link ? <a href={row.task_sheet_link} target="_blank" rel="noreferrer">Open</a> : String.fromCharCode(8212)}</td>
+                                        <td className="jira-table-cell">{proofs.length ? proofs.map((file) => <Button key={file.id} type="link" size="small" icon={<EyeOutlined />} onClick={() => previewAttachmentFile(file.id, row.id)} />) : String.fromCharCode(8212)}</td>
+                                        <td className="jira-table-cell"><RemarkPreview text={row.employee_remarks} label="Employee Remarks" /></td>
+                                        <td className="jira-table-cell"><RemarkPreview text={row.admin_remarks} label="Admin Remarks" /></td><td className="jira-table-cell">{row.rework_count ?? 0}</td><td className="jira-table-cell">{row.approved_by_name || String.fromCharCode(8212)}</td><td className="jira-table-cell">{row.created_by_name || String.fromCharCode(8212)}</td><td className="jira-table-cell">{row.reviewed_date ? dayjs(row.reviewed_date).format("DD MMM YYYY, HH:mm") : String.fromCharCode(8212)}</td>
+                                    </>}
+                                    {isAdminUser || taskScope === "team" || taskScope === "department_mine" ? <td className="jira-table-cell" style={{ whiteSpace: "nowrap" }}>{["submitted", "resubmitted"].includes(row.task_status) ? <div style={{ display: "flex", gap: 4 }}><Button size="small" type="primary" onClick={() => { void openApproveReview(row); }}>Approve</Button><Button size="small" danger onClick={() => { void openRejectRecurringReview(row); }}>Reject</Button></div> : String.fromCharCode(8212)}</td> : <td className="jira-table-cell">{String.fromCharCode(8212)}</td>}
+                                    <td className="jira-table-cell" style={{ textAlign: "center" }}>{String.fromCharCode(8212)}</td>
+                                </tr>;
+                            })}</tbody>
+                        </table>
+                    </div>}
+                </Spin>
             </Modal>
 
             <Modal
