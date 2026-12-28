@@ -513,7 +513,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
         let mounted = true;
         const applyAttendanceStatus = (statusData: any) => {
             if (!mounted) return;
-            setAttendanceAllowsWork(Boolean(statusData?.has_checked_in && !statusData?.has_checked_out && statusData?.attendance?.in_time));
+            setAttendanceAllowsWork(Boolean(statusData?.has_checked_in && !statusData?.has_checked_out));
             setAttendanceStatusLoaded(true);
         };
         const refreshAttendanceStatus = () => {
@@ -598,6 +598,9 @@ export default function JiraProjectView({ project, department, mode, initialTab,
     // Full Create Task Modal state (Screenshots 2 & 3)
     const [createTaskModalOpen, setCreateTaskModalOpen] = useState(false);
     const [createTaskLoading, setCreateTaskLoading] = useState(false);
+    const [recurringProjectModalOpen, setRecurringProjectModalOpen] = useState(false);
+    const [recurringProjectName, setRecurringProjectName] = useState("");
+    const [recurringProjectSaving, setRecurringProjectSaving] = useState(false);
     const [createTaskForm] = Form.useForm();
     const [multiAssigneeEnabled, setMultiAssigneeEnabled] = useState(false);
     const [assigneeHours, setAssigneeHours] = useState<Record<string, number>>({});
@@ -775,6 +778,38 @@ export default function JiraProjectView({ project, department, mode, initialTab,
             setIsAddingProject(false);
         } catch {
             message.error("Could not save project. Check your connection and try again.");
+        }
+    };
+
+    const createRecurringProject = async () => {
+        const name = recurringProjectName.trim();
+        if (!name) return;
+        setRecurringProjectSaving(true);
+        try {
+            const response = await fetch(`${BASE_URL}/api/tasks/departments/projects/`, {
+                method: "POST",
+                headers: { ...authHeaders(), "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    department: department.name,
+                    project_name: name,
+                    mode: "recurring",
+                    workspace_scope: taskScope,
+                }),
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) {
+                message.error(data.detail || "Could not add recurring project.");
+                return;
+            }
+            setDeptProjects((current) => current.some((item) => item.toLowerCase() === name.toLowerCase()) ? current : [...current, name]);
+            createTaskForm.setFieldValue("project_name", data.project_name || name);
+            setRecurringProjectModalOpen(false);
+            setRecurringProjectName("");
+            message.success("Recurring project added.");
+        } catch {
+            message.error("Could not add recurring project. Check your connection and try again.");
+        } finally {
+            setRecurringProjectSaving(false);
         }
     };
 
@@ -6214,8 +6249,35 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                         <Form.Item
                             name="project_name"
                             label={<span style={{ fontWeight: 700, fontSize: 11.5, letterSpacing: "0.5px", color: "#1e293b", textTransform: "uppercase" }}>PROJECT NAME</span>}
+                            rules={mode === "recurring" ? [{ required: true, message: "Select or add a recurring project" }] : undefined}
                         >
-                            <Input placeholder="e.g. Website Redesign" style={{ borderRadius: 6 }} />
+                            {mode === "recurring" ? (
+                                <Select
+                                    showSearch
+                                    optionFilterProp="label"
+                                    placeholder="Select or add a project"
+                                    options={[
+                                        ...Array.from(new Set([
+                                            ...deptProjects,
+                                            ...(project?.project_name ? [project.project_name] : []),
+                                        ])).map((name) => ({ value: name, label: name })),
+                                        { value: "__ADD_RECURRING_PROJECT__", label: "+ Add New Project" },
+                                    ]}
+                                    optionRender={(option) => option.value === "__ADD_RECURRING_PROJECT__" ? (
+                                        <div style={{ display: "flex", alignItems: "center", gap: 8, margin: "0 -8px", padding: "10px 12px", borderRadius: 8, background: "#fff1f7", color: "#1677ff", fontWeight: 600 }}>
+                                            <PlusOutlined style={{ fontSize: 15, color: "#1677ff" }} />
+                                            <span>Add New Project</span>
+                                        </div>
+                                    ) : <span>{option.label}</span>}
+                                    onChange={(value) => {
+                                        if (value !== "__ADD_RECURRING_PROJECT__") return;
+                                        createTaskForm.setFieldValue("project_name", undefined);
+                                        setRecurringProjectName("");
+                                        setRecurringProjectModalOpen(true);
+                                    }}
+                                    style={{ borderRadius: 6 }}
+                                />
+                            ) : <Input placeholder="e.g. Website Redesign" style={{ borderRadius: 6 }} />}
                         </Form.Item>
                     </div>
 
@@ -6479,6 +6541,32 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                         </Button>
                     </div>
                 </Form>
+            </Modal>
+
+            <Modal
+                title="Add New Recurring Project"
+                open={recurringProjectModalOpen}
+                onCancel={() => {
+                    setRecurringProjectModalOpen(false);
+                    setRecurringProjectName("");
+                }}
+                onOk={createRecurringProject}
+                okText="Add Project"
+                confirmLoading={recurringProjectSaving}
+                okButtonProps={{ disabled: !recurringProjectName.trim() }}
+                destroyOnClose
+                centered
+                zIndex={1200}
+            >
+                <div style={{ marginBottom: 8, color: "#64748b" }}>This project will be available for recurring tasks in {department.name}.</div>
+                <Input
+                    autoFocus
+                    value={recurringProjectName}
+                    onChange={(event) => setRecurringProjectName(event.target.value)}
+                    onPressEnter={createRecurringProject}
+                    placeholder="Enter project name"
+                    maxLength={120}
+                />
             </Modal>
 
             <Modal

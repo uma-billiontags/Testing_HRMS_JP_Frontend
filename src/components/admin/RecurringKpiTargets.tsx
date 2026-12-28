@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Button, Card, DatePicker, Form, Input, InputNumber, Modal, Progress, Select, Space, Switch, Table, Tabs, Tag, Typography, message } from "antd";
 import type { ColumnsType } from "antd/es/table";
-import { Link } from "react-router-dom";
 import { EditOutlined, PlusOutlined, ReloadOutlined, TrophyOutlined } from "@ant-design/icons";
 import dayjs, { type Dayjs } from "dayjs";
 
@@ -11,7 +10,8 @@ function headers(): HeadersInit {
     catch { return { "Content-Type": "application/json" }; }
 }
 type Employee = { id: number; employee_id?: string; name: string; department?: string; role?: string };
-type RecurringMonth = { target_id: number; month: string; month_label: string; monthly_target: number; completed_count: number; score_percentage: number; incentive_percentage: number; calculated_incentive_percentage: number; incentive_is_manual: boolean; is_active: boolean; outcome: "met" | "missed" | "in_progress" | "upcoming" | "paused" };
+type TargetFrequency = "daily" | "weekly" | "monthly";
+type RecurringMonth = { target_id: number; month: string; month_label: string; target_frequency: TargetFrequency; target_value: number; monthly_target: number; completed_count: number; score_percentage: number; incentive_percentage: number; calculated_incentive_percentage: number; incentive_is_manual: boolean; is_active: boolean; outcome: "met" | "missed" | "in_progress" | "upcoming" | "paused" };
 type RecurringTarget = { id: number; target_ids: number[]; project_name: string; metric_name: string; employee: { id: number; employee_id?: string; name: string; department?: string; role?: string }; target_count: number; completed_count: number; score_percentage: number; is_active: boolean; status: "Active" | "Paused" | "Mixed"; months: RecurringMonth[] };
 type NormalWeek = { week_start: string; week_end: string; assigned_hours: number; worked_hours: number; assigned_tasks: number; completed_tasks: number; hours_percentage: number | null; completion_percentage: number | null; average_rating: number | null; quality_percentage: number | null; rated_tasks: number; calculated_percentage: number | null; manual_percentage: number | null; percentage: number | null; outcome: "met" | "missed" | "in_progress" | "upcoming" | "no_data" };
 type NormalSummary = { assigned_hours: number; worked_hours: number; assigned_tasks: number; completed_tasks: number; average_rating: number | null; hours_percentage: number | null; completion_percentage: number | null; quality_percentage: number | null; kpi_percentage: number | null; recommended_hike_percentage: number };
@@ -24,6 +24,22 @@ async function responseData(response: Response) {
     throw new Error(`KPI API returned HTTP ${response.status} instead of JSON. Check that the backend is running the updated code. ${body.slice(0, 100)}`);
 }
 
+function calculateMonthlyTarget(month: Dayjs | undefined, frequency: TargetFrequency, value: number) {
+    if (!month || value <= 0) return null;
+    if (frequency === "daily") return value * month.daysInMonth();
+    if (frequency === "monthly") return value;
+    const first = month.startOf("month");
+    const last = month.endOf("month");
+    let weekStart = first.subtract((first.day() + 6) % 7, "day");
+    let weeksInMonth = 0;
+    while (weekStart.isBefore(last, "day") || weekStart.isSame(last, "day")) {
+        const thursday = weekStart.add(3, "day");
+        if (thursday.month() === first.month() && thursday.year() === first.year()) weeksInMonth += 1;
+        weekStart = weekStart.add(7, "day");
+    }
+    return value * weeksInMonth;
+}
+
 export default function RecurringKpiTargets() {
     const [form] = Form.useForm();
     const [targets, setTargets] = useState<RecurringTarget[]>([]);
@@ -34,6 +50,10 @@ export default function RecurringKpiTargets() {
     const [addProjectOpen, setAddProjectOpen] = useState(false);
     const [newProjectName, setNewProjectName] = useState("");
     const selectedDepartment = Form.useWatch("department", form) as string | undefined;
+    const targetMonthValue = Form.useWatch("target_month", form) as Dayjs | undefined;
+    const targetFrequencyValue = (Form.useWatch("target_frequency", form) || "monthly") as TargetFrequency;
+    const targetCountValue = Number(Form.useWatch("target_value", form) || 0);
+    const calculatedMonthlyTarget = calculateMonthlyTarget(targetMonthValue, targetFrequencyValue, targetCountValue);
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
     const [activeTab, setActiveTab] = useState("normal");
@@ -96,7 +116,7 @@ export default function RecurringKpiTargets() {
         return () => { cancelled = true; };
     }, [selectedDepartment, targets]);
 
-    const createTarget = async (values: { project_name: string; metric_name: string; employee_id: number; target_month: Dayjs; monthly_target: number }) => {
+    const createTarget = async (values: { project_name: string; metric_name: string; employee_id: number; target_month: Dayjs; target_frequency: TargetFrequency; target_value: number }) => {
         setSaving(true);
         try {
             const response = await fetch(`${BASE_URL}/api/tasks/kpi/recurring-targets/`, { method: "POST", headers: headers(), body: JSON.stringify({ ...values, target_month: values.target_month.startOf("month").format("YYYY-MM-DD") }) });
@@ -319,18 +339,20 @@ export default function RecurringKpiTargets() {
                     <Card style={{ borderRadius: 14, boxShadow: "var(--shadow-card)", marginBottom: 18 }}>
                         <Space align="start" style={{ width: "100%", justifyContent: "space-between" }}>
                             <Space align="start"><TrophyOutlined style={{ fontSize: 24, color: "var(--accent)" }} /><div><Typography.Title level={3} style={{ margin: 0 }}>Recurring KPI Targets</Typography.Title><Typography.Text type="secondary">Set a weekly approved work target for an employee and project.</Typography.Text></div></Space>
-                            <Space><Link to="/admin/performance"><Button>Open existing performance report</Button></Link><Button icon={<ReloadOutlined />} onClick={() => void load()}>Refresh</Button></Space>
+                            <Button icon={<ReloadOutlined />} onClick={() => void load()}>Refresh</Button>
                         </Space>
-                        <Alert showIcon type="info" style={{ margin: "20px 0" }} message="Set an approved recurring-task count for one employee, project, and month. Only future months can be selected. Monthly attainment = completed occurrences ÷ monthly target × 100. Calculated incentive: below 80% attainment = 0%, 80–89.9% = 2%, 90–99.9% = 4%, and 100% or more = 5%. Use the pencil to override a month’s incentive; reset restores the calculated rate." />
+                        <Alert showIcon type="info" style={{ margin: "20px 0" }} message="Choose a daily, weekly, or monthly target rate. The monthly target is daily rate × calendar days in the month, weekly rate × the month’s displayed weeks, or the entered monthly rate. Only future months can be selected. Monthly attainment = completed occurrences ÷ monthly target × 100. Incentive bands: below 80% = 0%, 80–89.9% = 2%, 90–99.9% = 4%, and 100% or more = 5%. The pencil lets an admin override a month’s incentive." />
                         <Typography.Title level={5}>Create KPI target</Typography.Title>
-                        <Form form={form} layout="vertical" onFinish={createTarget}>
+                        <Form form={form} layout="vertical" initialValues={{ target_frequency: "monthly" }} onFinish={createTarget}>
                             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 12, alignItems: "end" }}>
                                 <Form.Item name="department" label="Department" rules={[{ required: true, message: "Select a department" }]}><Select showSearch optionFilterProp="label" placeholder="Select department" options={departments.map((department) => ({ value: department, label: department }))} onChange={() => form.setFieldsValue({ project_name: undefined, employee_id: undefined })} /></Form.Item>
                                 <Form.Item name="project_name" label="Project name" rules={[{ required: true, message: "Select or add a project" }]}><Select showSearch optionFilterProp="label" placeholder="Select or add a project" options={[...projects.map((project) => ({ value: project, label: project })), { value: "__ADD_NEW_PROJECT__", label: "Add New Project" }]} optionRender={(option) => option.value === "__ADD_NEW_PROJECT__" ? <span style={{ color: "var(--accent)", fontWeight: 650 }}>+ Add New Project</span> : <span>{option.label}</span>} onChange={(value) => { if (value === "__ADD_NEW_PROJECT__") { form.setFieldsValue({ project_name: undefined }); setNewProjectName(""); setAddProjectOpen(true); } }} /></Form.Item>
                                 <Form.Item name="employee_id" label="For employee" rules={[{ required: true }]}><Select showSearch optionFilterProp="label" placeholder="Select employee" options={employees.filter((employee) => employee.department === selectedDepartment).map((employee) => ({ value: employee.id, label: employee.name }))} /></Form.Item>
                                 <Form.Item name="metric_name" label="KPI metric" rules={[{ required: true }]}><Input placeholder="e.g. Orders converted" /></Form.Item>
                                 <Form.Item name="target_month" label="Target month" rules={[{ required: true, message: "Select an upcoming month" }]}><DatePicker picker="month" disabledDate={(current) => current.startOf("month").isBefore(dayjs().add(1, "month").startOf("month"))} style={{ width: "100%" }} placeholder="Select upcoming month" /></Form.Item>
-                                <Form.Item name="monthly_target" label="Monthly target" rules={[{ required: true, message: "Enter a monthly target" }]}><InputNumber min={1} precision={0} style={{ width: "100%" }} placeholder="e.g. 30" /></Form.Item>
+                                <Form.Item name="target_frequency" label="Target frequency" rules={[{ required: true }]}><Select options={[{ value: "daily", label: "Daily" }, { value: "weekly", label: "Weekly" }, { value: "monthly", label: "Monthly" }]} /></Form.Item>
+                                <Form.Item name="target_value" label={`Target value (${targetFrequencyValue})`} rules={[{ required: true, message: "Enter a target value" }]}><InputNumber min={1} precision={0} style={{ width: "100%" }} placeholder="e.g. 2" /></Form.Item>
+                                <Form.Item label="Calculated monthly target"><Input value={calculatedMonthlyTarget === null ? "Select a month and enter a target" : `${calculatedMonthlyTarget} approved tasks`} readOnly /></Form.Item>
                                 <Form.Item label=" "><Button type="primary" htmlType="submit" icon={<PlusOutlined />} loading={saving} block>Create target</Button></Form.Item>
                             </div>
                         </Form>
@@ -338,6 +360,7 @@ export default function RecurringKpiTargets() {
                     <Card title="Monthly progress by project" style={{ borderRadius: 14, boxShadow: "var(--shadow-card)" }}>
                         <Table<RecurringTarget> rowKey="id" columns={recurringColumns} dataSource={targets} loading={loading} pagination={{ pageSize: 10 }} scroll={{ x: 950 }} expandable={{ expandedRowRender: (row) => <Table<RecurringMonth> rowKey="month" size="small" pagination={false} dataSource={[...row.months].reverse()} columns={[
                             { title: "MONTH", dataIndex: "month_label", key: "month" },
+                            { title: "TARGET RATE", key: "rate", render: (_, month) => `${month.target_value} / ${month.target_frequency === "daily" ? "day" : month.target_frequency === "weekly" ? "week" : "month"}` },
                             { title: "MONTHLY TARGET", dataIndex: "monthly_target", key: "target" },
                             { title: "COMPLETED", dataIndex: "completed_count", key: "completed" },
                             { title: "PROGRESS", key: "score", render: (_, month) => <Progress percent={month.score_percentage} size="small" style={{ maxWidth: 180 }} /> },
