@@ -474,6 +474,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
     const [selectedTaskIds, setSelectedTaskIds] = useState<number[]>([]);
     const [bulkDeleting, setBulkDeleting] = useState(false);
     const taskFetchSequence = useRef(0);
+    const taskFetchInFlight = useRef(false);
     const hasLoadedTasks = useRef(false);
     const [activeTimerTaskId, setActiveTimerTaskId] = useState<number | null>(null);
     const [employees, setEmployees] = useState<EmployeeOption[]>([]);
@@ -981,8 +982,10 @@ export default function JiraProjectView({ project, department, mode, initialTab,
 
     // Fetch tasks for this project & mode
     const fetchTasks = async (silent = false) => {
+        if (silent && taskFetchInFlight.current) return;
         const requestSequence = ++taskFetchSequence.current;
         const isLatestRequest = () => requestSequence === taskFetchSequence.current;
+        taskFetchInFlight.current = true;
         if (!silent) setLoading(true);
         try {
             const modeParam = interTeamView ? "&mode=interteam" : mode ? `&mode=${mode}` : "";
@@ -1071,7 +1074,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                             : !isRejectedDepartmentRequest && (isDepartmentRequestView || !isExternalTask || isCreatorPendingRequest) && (isNotificationTask || bucket === "all"
                             || (bucket === "active" && !["submitted", "resubmitted", "completed", "cancelled", "missed", "expired", "rejected"].includes(taskStatus) && (mode !== "recurring" || t.due_date === dayjs().format("YYYY-MM-DD")))
                             || (bucket === "submitted" && ["submitted", "resubmitted"].includes(taskStatus))
-                            || (bucket === "review" && (mode === "recurring" || ["submitted", "resubmitted"].includes(taskStatus)))
+                            || (bucket === "review" && ["submitted", "resubmitted"].includes(taskStatus))
                             || (bucket === "completed" && (mode === "recurring" ? ["completed", "rejected", "missed", "expired"].includes(taskStatus) : taskStatus === "completed"))
                             || (bucket === "backlog" && t.assigned_to == null && t.assigned_to_admin == null));
                         return matchDept && matchProj && matchMode && matchAssignee && matchBucket;
@@ -1089,6 +1092,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
             message.error("Could not fetch project tasks");
         } finally {
             if (isLatestRequest()) {
+                taskFetchInFlight.current = false;
                 hasLoadedTasks.current = true;
                 setLoading(false);
             }
@@ -1125,14 +1129,15 @@ export default function JiraProjectView({ project, department, mode, initialTab,
     };
 
     useEffect(() => {
+        setTasks([]);
         fetchTasks();
     }, [project.project_name, department.name, mode, activeTab, taskScope, departmentRequestStatus, initialTaskId, interTeamView]);
 
     useEffect(() => {
         const refresh = () => {
-            if (document.visibilityState === "visible") fetchTasks(true);
+            if (document.visibilityState === "visible" && !taskFetchInFlight.current) fetchTasks(true);
         };
-        const timer = window.setInterval(refresh, 5000);
+        const timer = window.setInterval(refresh, 30000);
         window.addEventListener("focus", refresh);
         return () => {
             window.clearInterval(timer);
@@ -2231,9 +2236,9 @@ export default function JiraProjectView({ project, department, mode, initialTab,
         setSelectedTaskIds([]);
     }, [activeTab, taskScope, mode, project?.project_name]);
 
-    const visibleUniqueTaskIds = useMemo(
-        () => Array.from(new Set(filteredTasks.map((task) => task.id))),
-        [filteredTasks],
+    const visibleDeletableTaskIds = useMemo(
+        () => Array.from(new Set(filteredTasks.filter((task) => canDeleteTask(task)).map((task) => task.id))),
+        [filteredTasks, myId, userRole, user?.role],
     );
 
     const selectedTaskIdSet = useMemo(() => new Set(selectedTaskIds), [selectedTaskIds]);
@@ -2248,8 +2253,8 @@ export default function JiraProjectView({ project, department, mode, initialTab,
     }, [filteredTasks, selectedTaskIdSet]);
 
     const canBulkDelete = selectedTasks.length > 0 && selectedTasks.every((task) => canDeleteTask(task));
-    const allVisibleSelected = visibleUniqueTaskIds.length > 0 && visibleUniqueTaskIds.every((id) => selectedTaskIdSet.has(id));
-    const someVisibleSelected = visibleUniqueTaskIds.some((id) => selectedTaskIdSet.has(id)) && !allVisibleSelected;
+    const allVisibleSelected = visibleDeletableTaskIds.length > 0 && visibleDeletableTaskIds.every((id) => selectedTaskIdSet.has(id));
+    const someVisibleSelected = visibleDeletableTaskIds.some((id) => selectedTaskIdSet.has(id)) && !allVisibleSelected;
 
     const toggleTaskSelection = (taskId: number, checked: boolean) => {
         setSelectedTaskIds((current) =>
@@ -2258,7 +2263,11 @@ export default function JiraProjectView({ project, department, mode, initialTab,
     };
 
     const toggleAllVisibleTasks = (checked: boolean) => {
-        setSelectedTaskIds(checked ? visibleUniqueTaskIds : []);
+        setSelectedTaskIds((current) => {
+            const visibleIds = new Set(visibleDeletableTaskIds);
+            const retained = current.filter((id) => !visibleIds.has(id));
+            return checked ? [...retained, ...visibleDeletableTaskIds] : retained;
+        });
     };
 
     const bulkDeleteTasks = () => {
@@ -3171,7 +3180,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                                         aria-label="Select all visible tasks"
                                         checked={allVisibleSelected}
                                         indeterminate={someVisibleSelected}
-                                        disabled={visibleUniqueTaskIds.length === 0}
+                                        disabled={visibleDeletableTaskIds.length === 0}
                                         onChange={(e) => toggleAllVisibleTasks(e.target.checked)}
                                     />
                                 </th>
@@ -3311,6 +3320,8 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                                                     <Checkbox
                                                         aria-label={`Select task ${task.task_id}`}
                                                         checked={selectedTaskIdSet.has(task.id)}
+                                                        disabled={!canDeleteTask(task)}
+                                                        title={canDeleteTask(task) ? "Select task for deletion" : "Only the task creator can delete this task"}
                                                         onChange={(e) => toggleTaskSelection(task.id, e.target.checked)}
                                                     />
                                                 </td>
