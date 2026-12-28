@@ -1,6 +1,6 @@
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
-    // LayoutDashboard,
+    LayoutDashboard,
     ClipboardList,
     // ClipboardCheck,
     History,
@@ -41,7 +41,7 @@ const ADMIN_NAV: NavGroup[] = [
     {
         section: "OVERVIEW",
         items: [
-            // { label: "Dashboard", icon: LayoutDashboard, to: "/admin/dashboard" },
+            { label: "Dashboard", icon: LayoutDashboard, to: "/admin/dashboard" },
             { label: "Departments", icon: FolderKanban, to: "/admin/departments" },
         ],
     },
