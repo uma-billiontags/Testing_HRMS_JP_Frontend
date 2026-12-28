@@ -27,7 +27,7 @@ export default function Login() {
     e.preventDefault();
     try {
       const user = await login(email, password);
-      navigate(user.role === "admin" ? "/admin/dashboard" : "/employee/dashboard", { replace: true });
+      navigate(user.role === "admin" ? "/admin/dashboard" : "/employee/normal_tasks", { replace: true });
     } catch {
       // The authentication context exposes the error in the form.
     }

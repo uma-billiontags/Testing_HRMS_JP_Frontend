@@ -83,7 +83,7 @@ function DashboardLayout({ role }: { role: "admin" | "employee" }) {
 function RootRedirect() {
   const { user } = useAuth();
   if (!user) return <Navigate to="/login" replace />;
-  return <Navigate to={user.role === "admin" ? "/admin/dashboard" : "/employee/dashboard"} replace />;
+  return <Navigate to={user.role === "admin" ? "/admin/dashboard" : "/employee/normal_tasks"} replace />;
 }
 
 function TeamLeadDepartments() {
